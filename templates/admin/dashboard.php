@@ -1,5 +1,5 @@
 <?php /** @var string $mcpUrl @var array<string, array> $accounts used or owned @var array<string, array> $others (admins: everything else)
- *  @var list<string> $owned @var array<string, string> $names id => name @var list<string> $mine @var array<string, array> $personal @var array<string, list<string>> $usedBy
+ *  @var list<string> $owned @var array $held the viewer's paused access @var array<string, list<string>> $heldOwners @var array<string, string> $names id => name @var list<string> $mine @var array<string, array> $personal @var array<string, list<string>> $usedBy
  *  @var int $people @var array<string, array> $status @var array<string, int> $lastUse @var bool $connected @var AnyMailMcp\Admin\Ui $ui @var Closure $e @var Closure $view */
 $admin = $ui->isAdmin();
 $ago = function (?int $t): string {
@@ -13,6 +13,11 @@ $q = fn (string $email) => rawurlencode($email);
 <?php if (($waiting = $ui->pendingApprovals()) > 0): ?>
   <div class="alert warn"><b><?= $waiting ?> request<?= $waiting === 1 ? '' : 's' ?> waiting for approval</b> – e.g. an e-mail to a new recipient.
     <a href="<?= $e($ui->url('/admin/approvals')) ?>">Review now</a></div>
+<?php endif ?>
+<?php if ($held['mailboxes'] !== [] || $held['owned'] !== []): ?>
+  <div class="alert warn"><b>Your access to <?= $e(implode(', ', array_unique(array_merge($held['mailboxes'], $held['owned'])))) ?> is paused.</b>
+    Your password was reset with a link from an admin, so for safety the owners of each mailbox give access back – ask them.
+    If you know a mailbox password, you can also add the mailbox again under <i>Add mailbox</i> (admins) to get access back right away.</div>
 <?php endif ?>
 <?php if (!empty($otherAddress)): ?>
   <form method="post" class="alert warn"><?= $ui->csrf() ?>This site is set up for <b><?= $e($ui->base) ?></b>, but you opened it as <b><?= $e($otherAddress) ?></b>.
@@ -85,10 +90,12 @@ $q = fn (string $email) => rawurlencode($email);
   <tr><th>Mailbox</th><th>Owners</th><th class="num">People</th><th>Connection</th><th></th></tr>
   <?php foreach ($others as $email => $a): $s = $status[$email] ?? null; ?>
   <tr><td><?= $e($email) ?></td>
-    <td><?= $a['owners'] === [] ? '<b class="strong">nobody</b>' : $e(implode(', ', array_map(fn ($id) => $names[$id] ?? 'removed person', $a['owners']))) ?></td>
+    <td><?= $a['owners'] === [] && $heldOwners[$email] === [] ? '<b class="strong">nobody</b>' : $e(implode(', ', array_merge(
+        array_map(fn ($id) => $names[$id] ?? 'removed person', $a['owners']),
+        array_map(fn ($id) => ($names[$id] ?? 'removed person') . ' (paused)', $heldOwners[$email])))) ?></td>
     <td class="num"><?= count($usedBy[$email] ?? []) ?></td>
     <td><span class="dot <?= $s === null ? 'unknown' : ($s['ok'] ? 'ok' : 'bad') ?>"></span> <?= $s === null ? 'not checked' : ($s['ok'] ? 'works' : 'fails') ?></td>
-    <td><?php if ($a['owners'] === []): ?><form method="post" action="<?= $e($ui->url('/admin/account?email=' . $q($email))) ?>" class="inline"><?= $ui->csrf() ?>
+    <td><?php if ($a['owners'] === [] && $heldOwners[$email] === []): ?><form method="post" action="<?= $e($ui->url('/admin/account?email=' . $q($email))) ?>" class="inline"><?= $ui->csrf() ?>
       <button class="danger small" name="action" value="remove">Remove</button></form><?php endif ?></td></tr>
   <?php endforeach ?>
 </table>

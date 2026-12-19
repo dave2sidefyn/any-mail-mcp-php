@@ -127,6 +127,39 @@ final class OwnershipFlowTest extends TestCase
         [, , $html] = $this->http('GET', '/admin/approvals');
         $this->assertStringContainsString('board minutes', $html);
 
+        // Carla makes a password reset link for the first admin and uses it herself: that opens no mailbox.
+        [, , $html] = $this->http('POST', '/admin/users', ['csrf' => $csrf, 'action' => 'invite', 'id' => 'admin']);
+        $this->assertSame(1, preg_match('~/invite\?t=([a-f0-9]{48})~', $html, $m));
+        $this->server->cookies = [];
+        $this->assertSame(302, $this->http('POST', '/invite?t=' . $m[1], ['password' => 'taken over by carla', 'password2' => 'taken over by carla'])[0]);
+        [, , $html] = $this->http('GET', '/admin');
+        $this->assertStringContainsString('is paused', $html);
+        $this->assertStringNotContainsString('Secret salary talk', $this->http('GET', '/admin/activity')[2]);
+        $this->assertSame(403, $this->http('GET', '/admin/account?email=alice%40example.test')[0], 'ownership paused too');
+        $admin = $this->cfg()->get('users')['admin'];
+        $this->assertSame([], $admin['mailboxes']);
+        $this->assertSame(['alice@example.test', 'bob@example.test'], $admin['held']['owned']);
+        $this->assertSame([$carla], $this->cfg()->accounts()['bob@example.test']['owners']);
+
+        // An owner gives access back in the mailbox settings; that ends the pause for that mailbox.
+        $this->server->cookies = [];
+        $this->http('POST', '/admin/login', ['login' => 'carla@example.test', 'password' => self::CARLA_PASSWORD]);
+        [, , $html] = $this->http('GET', '/admin/account?email=bob%40example.test');
+        $this->assertStringContainsString('Paused: their password was reset', $html);
+        $csrf = self::csrf($html);
+        $restore = ['csrf' => $csrf, 'action' => 'save', 'name' => 'Bob', 'language' => 'en',
+            'access' => ['admin' => '1', $carla => '1'], 'owners' => [$carla => '1', 'admin' => '1'],
+            'imap' => ['host' => TestEnv::HOST, 'port' => 3993, 'encryption' => 'ssl', 'username' => 'bob@example.test', 'skip_cert' => '1'],
+            'smtp' => ['host' => TestEnv::HOST, 'port' => 3465, 'encryption' => 'ssl', 'username' => 'bob@example.test', 'skip_cert' => '1'],
+            'permissions' => ['send' => '1', 'move' => '1', 'delete' => '1', 'folders' => '1']];
+        $this->assertSame(302, $this->http('POST', '/admin/account?email=bob%40example.test', $restore)[0]);
+        $admin = $this->cfg()->get('users')['admin'];
+        $this->assertSame(['bob@example.test'], $admin['mailboxes']);
+        $this->assertSame(['alice@example.test'], $admin['held']['owned']);
+        [, , $html] = $this->http('GET', '/admin');
+        $this->assertStringContainsString('Admin (paused)', $html, 'alice@ is not orphaned while its owner is paused');
+        $this->assertSame(403, $this->http('POST', '/admin/account?email=alice%40example.test', ['csrf' => $csrf, 'action' => 'remove'])[0]);
+
         // When the last owner leaves, the mailbox has nobody; an admin may remove it (or take it over with the password).
         $this->http('POST', '/admin/users', ['csrf' => $csrf, 'action' => 'remove', 'id' => 'admin']);
         $this->assertSame([], $this->cfg()->accounts()['alice@example.test']['owners']);

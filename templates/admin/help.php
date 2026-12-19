@@ -43,6 +43,7 @@ with the same connector URL. Claude then shows them only their mailboxes.</p>
   <li><b>Admins</b> manage people and the site, and add mailboxes. They see that other mailboxes exist, never their content.</li>
   <li><b>Owners</b> of a mailbox (whoever added it, plus anyone they make owner) change its settings, decide who uses it and see all its activity and approvals.
     Whoever knows the mailbox password can add it again to become an owner.</li>
+  <li>A <b>password reset link</b> comes from an admin. For safety, using one pauses that person's mailboxes until an owner ticks them again in the mailbox settings.</li>
   <li><b>Users</b> see their mailboxes, their activity and their connections; they never see mailbox passwords.</li>
   <li>Everyone can set a <b>personal signature</b> per mailbox (e.g. their own name under support@); otherwise the mailbox signature is used.</li>
   <li>Removing a person signs them out of all apps at once. <b>Activity</b> shows who did what, <b>Statistics</b> how much each person, app and mailbox is used.</li>

@@ -67,10 +67,19 @@ final class Ui
         return $id !== null && in_array($id, $this->cfg->accounts()[$mailbox]['owners'] ?? [], true);
     }
 
-    /** An activity entry or approval is visible to the person it belongs to and to the owners of its mailbox. */
+    /**
+     * An activity entry or approval is visible to the owners of its mailbox, and to the person it belongs to while they
+     * still use or own that mailbox – not after losing access (e.g. paused after a password reset): entries name
+     * subjects and recipients, approvals hold whole e-mails.
+     */
     public function canSee(array $item): bool
     {
-        return ($item['user'] ?? null) === $this->userId() || (is_string($item['account'] ?? null) && $this->isOwner($item['account']));
+        $account = is_string($item['account'] ?? null) ? $item['account'] : null;
+        if ($account !== null && $this->isOwner($account)) {
+            return true;
+        }
+        return ($item['user'] ?? null) === $this->userId()
+            && ($account === null || in_array($account, $this->user()['mailboxes'] ?? [], true));
     }
 
     /** Pins the site address on the first admin sign-in over HTTPS (see Http::baseUrl). */
@@ -95,8 +104,7 @@ final class Ui
     public function pendingApprovals(): int
     {
         $queue = new \AnyMailMcp\Approvals($this->cfg->dataDir);
-        return $this->ownedAccounts() === [] ? $queue->count($this->userId()) // cheap: file names only
-            : count(array_filter($queue->list(), fn ($item) => $this->canSee($item)));
+        return count(array_filter($queue->list(), fn ($item) => $this->canSee($item)));
     }
 
     public function url(string $path): string

@@ -12,6 +12,7 @@ namespace AnyMailMcp;
  *     invite_hash, invite_exp   one-time invitation link (sha256 of the token)
  *     mailboxes      list of mailbox addresses this person may use through Claude/ChatGPT
  *     signatures     [mailbox => [text, html]]  personal signature per mailbox (falls back to the mailbox signature)
+ *     held           [mailboxes, owned, since]  access paused after a password reset (see pauseAccess)
  *     created
  *   ]
  *
@@ -199,15 +200,55 @@ final class Users
         $this->cfg->save();
     }
 
-    /** Sets who owns a mailbox (unknown ids are dropped). Does not save. */
+    /** Sets who owns a mailbox (unknown ids are dropped); owning again ends a pause. Does not save. */
     public function setOwners(string $mailbox, array $ids): void
     {
         $accounts = (array) $this->cfg->get('accounts', []);
         if (!is_array($accounts[$mailbox] ?? null)) {
             throw new UserError('Unknown mailbox.');
         }
-        $accounts[$mailbox]['owners'] = array_values(array_intersect(array_unique(array_map('strval', $ids)), array_keys($this->all())));
+        $ids = array_values(array_intersect(array_unique(array_map('strval', $ids)), array_keys($this->all())));
+        $accounts[$mailbox]['owners'] = $ids;
         $this->cfg->set('accounts', $accounts);
+        foreach ($ids as $id) {
+            $this->change($id, fn (array &$u) => $u['held']['owned'] = array_values(array_diff($u['held']['owned'], [$mailbox])));
+        }
+    }
+
+    /**
+     * A password reset link is made by an admin, so whoever uses it might not be the person. Their mailboxes are paused:
+     * removed from what they use and own, remembered under "held". An owner gives access back in the mailbox settings;
+     * the person also gets it back by adding the mailbox again with its password. Saves.
+     */
+    public function pauseAccess(string $id): void
+    {
+        $owned = array_keys(array_filter($this->cfg->accounts(), fn ($a) => in_array($id, $a['owners'], true)));
+        $accounts = (array) $this->cfg->get('accounts', []);
+        foreach ($owned as $mb) {
+            $accounts[$mb]['owners'] = array_values(array_diff(array_map('strval', (array) $accounts[$mb]['owners']), [$id]));
+        }
+        $this->cfg->set('accounts', $accounts);
+        $this->change($id, function (array &$u) use ($owned): void {
+            $u['held'] = [
+                'mailboxes' => array_values(array_unique(array_merge($u['held']['mailboxes'], $u['mailboxes']))),
+                'owned' => array_values(array_unique(array_merge($u['held']['owned'], $owned))),
+                'since' => time(),
+            ];
+            $u['mailboxes'] = [];
+        });
+        $this->cfg->save();
+    }
+
+    /** @return list<string> ids of people whose ownership of the mailbox is paused */
+    public function heldOwnersOf(string $mailbox): array
+    {
+        return array_keys(array_filter($this->all(), fn ($u) => in_array($mailbox, $u['held']['owned'], true)));
+    }
+
+    /** @return list<string> ids of people whose use of the mailbox is paused */
+    public function heldUsersOf(string $mailbox): array
+    {
+        return array_keys(array_filter($this->all(), fn ($u) => in_array($mailbox, $u['held']['mailboxes'], true)));
     }
 
     public function owns(string $id, string $mailbox): bool
@@ -244,6 +285,9 @@ final class Users
                 $list[] = $mailbox;
             }
             $u['mailboxes'] = $list;
+            if (in_array((string) $id, $ids, true) && isset($u['held']['mailboxes'])) { // using it again ends a pause
+                $u['held']['mailboxes'] = array_values(array_diff((array) $u['held']['mailboxes'], [$mailbox]));
+            }
             if (!in_array((string) $id, $ids, true)) {
                 unset($u['signatures'][$mailbox]);
             }
@@ -317,6 +361,11 @@ final class Users
             'invite_exp' => (int) ($u['invite_exp'] ?? 0),
             'mailboxes' => array_values(array_map('strtolower', array_filter((array) ($u['mailboxes'] ?? []), 'is_string'))),
             'signatures' => $sigs,
+            'held' => [
+                'mailboxes' => array_values(array_map('strval', (array) ($u['held']['mailboxes'] ?? []))),
+                'owned' => array_values(array_map('strval', (array) ($u['held']['owned'] ?? []))),
+                'since' => (int) ($u['held']['since'] ?? 0),
+            ],
             'created' => (int) ($u['created'] ?? 0),
         ];
     }

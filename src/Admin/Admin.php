@@ -93,11 +93,19 @@ final class Admin
         if ($ui->isPost()) {
             $error = Users::passwordProblem($ui->post('password'), $ui->post('password2'));
             if ($error === null) {
+                $reset = $user['password_hash'] !== null; // a reset, not a first invitation
                 $ui->users->setPassword($id, $ui->post('password'));
+                if ($reset) {
+                    $ui->users->pauseAccess($id); // an admin made the link: owners confirm before mailboxes open again
+                }
                 $ui->session->endAll($id);
                 $ui->oauth->revokeUser($id); // a reset link also signs out apps connected with the old password
                 $ui->session->start($id);
-                $ui->session->flash('ok', 'Welcome, ' . $user['name'] . '! Your password is set. Now connect Claude or ChatGPT.');
+                $held = $ui->users->get($id)['held'];
+                $paused = $reset && ($held['mailboxes'] !== [] || $held['owned'] !== []);
+                $ui->session->flash($paused ? 'warn' : 'ok', $paused
+                    ? 'Your new password is set. For safety, your mailboxes are paused until an owner of each gives access again – see below.'
+                    : 'Welcome, ' . $user['name'] . '! Your password is set. Now connect Claude or ChatGPT.');
                 $ui->redirect('/admin');
             }
         }
@@ -173,6 +181,8 @@ final class Admin
             'others' => $others,
             'owned' => array_keys($ui->ownedAccounts()),
             'names' => array_map(fn ($u) => $u['name'], $users),
+            'held' => $user['held'],
+            'heldOwners' => array_map(fn ($a) => $ui->users->heldOwnersOf($a['email']), $others),
             'mine' => $user['mailboxes'],
             'personal' => $user['signatures'],
             'usedBy' => $usedBy,

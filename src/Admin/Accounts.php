@@ -51,7 +51,7 @@ final class Accounts
             $this->ui->message('Not found', 'Unknown mailbox.', 404);
         }
         if (!$this->ui->isOwner($email)) {
-            if ($action === 'remove' && $this->ui->isAdmin() && $stored['owners'] === []) {
+            if ($action === 'remove' && $this->ui->isAdmin() && $stored['owners'] === [] && $this->ui->users->heldOwnersOf($email) === []) {
                 $this->remove($email);
             }
             $this->ui->message('Owners only', 'Only the owners of ' . $email . ' can open its settings. '
@@ -328,6 +328,7 @@ final class Accounts
             'people' => array_map(fn ($u) => $u['name'] . ' (' . $u['login'] . ')', $this->ui->users->all()),
             'access' => isset($_POST['access']) || ($this->ui->isPost() && $this->ui->post('action') === 'save') ? $this->postedAccess()
                 : ($isNew ? [$this->ui->userId()] : $this->ui->users->usersOf($acc['email'])),
+            'held' => $isNew ? [] : array_fill_keys(array_merge($this->ui->users->heldUsersOf($acc['email']), $this->ui->users->heldOwnersOf($acc['email'])), true),
             'owners' => isset($_POST['owners']) || ($this->ui->isPost() && $this->ui->post('action') === 'save') ? $this->postedOwners()
                 : ($isNew ? [$this->ui->userId()] : $acc['owners']),
             'activity' => $isNew ? [] : (new ActivityLog($this->ui->cfg->dataDir))->recent($acc['email'], false, 8),
