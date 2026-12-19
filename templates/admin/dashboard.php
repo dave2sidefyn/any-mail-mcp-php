@@ -23,6 +23,10 @@ $q = fn (string $email) => rawurlencode($email);
   <form method="post" class="alert warn"><?= $ui->csrf() ?>This site is set up for <b><?= $e($ui->base) ?></b>, but you opened it as <b><?= $e($otherAddress) ?></b>.
     If the address changed for good: <button class="small" name="action" value="use_address">Use <?= $e($otherAddress) ?></button></form>
 <?php endif ?>
+<?php if (!empty($saveRecoveryKey)): ?>
+  <div class="alert warn"><b>Save the recovery key.</b> Settings, people and mailboxes are stored encrypted. If the key file is ever lost –
+    e.g. a backup restored without it – only the recovery key brings them back. <a href="<?= $e($ui->url('/admin/recovery-key')) ?>">Show recovery key</a></div>
+<?php endif ?>
 <?php if (!empty($dataInWebRoot)): ?>
   <div class="alert warn">Your data folder is inside the website folder. It is protected, but safer outside: the app moves it there by itself as soon as it may
     create the folder <code><?= $e(basename($ui->cfg->appDir)) ?>-data</code> next to the app folder. Your hosting does not allow that yet – ask your host,

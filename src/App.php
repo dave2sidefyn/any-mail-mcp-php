@@ -13,6 +13,9 @@ final class App
     {
         try {
             $cfg = Config::load($appDir);
+        } catch (KeyMissing $e) {
+            error_log('any-mail-mcp: config: ' . $e->getMessage());
+            Recovery::handle(Config::locateDataDir($appDir));
         } catch (Throwable $e) {
             error_log('any-mail-mcp: config: ' . $e->getMessage());
             Http::json(['error' => 'server_misconfigured', 'error_description' => 'Configuration cannot be loaded'], 500);

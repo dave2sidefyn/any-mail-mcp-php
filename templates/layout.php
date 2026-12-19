@@ -93,6 +93,7 @@ table.stats td,table.stats th,table.log th{font-size:13.5px;text-align:left;padd
 .meter{height:4px;background:var(--line);border-radius:2px;margin-top:5px;max-width:240px}.meter i{display:block;height:4px;background:var(--accent);border-radius:2px}
 details.small-details summary{font-size:13px;color:var(--muted);cursor:pointer}
 table.access th{font-size:13px;color:var(--muted);font-weight:500;text-align:left;padding:4px 6px}table.access td:last-child,table.access th:last-child{width:70px;text-align:center}table.access td:nth-child(2),table.access th:nth-child(2){width:170px}table.access select{width:auto;margin:0}table.access td{vertical-align:middle}
+pre.recovery-key{font-size:20px;letter-spacing:.04em;white-space:pre-wrap;word-break:break-all;padding:16px}
 table.log td{font-size:13.5px}.nowrap{white-space:nowrap}tr.failed td{background:rgba(198,40,40,.05)}b.strong{color:var(--danger)}
 .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}.filters select{width:auto;margin:0}.filters label.check{margin:0}
 textarea{width:100%;min-height:120px;font:13px/1.45 ui-monospace,Menlo,monospace;padding:9px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--fg);box-sizing:border-box}

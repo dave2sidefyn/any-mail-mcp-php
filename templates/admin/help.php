@@ -55,8 +55,10 @@ with the same connector URL. Claude then shows them only their mailboxes.</p>
 
 <h2>Safety</h2>
 <ul>
-  <li>E-mails are not stored – they only pass through. Mail passwords, e-mails waiting for approval and the activity log are stored encrypted on your server; Claude never sees the passwords.
+  <li>E-mails are not stored – they only pass through. Settings, people, mail passwords, e-mails waiting for approval and the activity log are stored encrypted on your server; Claude never sees the passwords.
     As with any software on your own server, whoever administers it (you or your hosting provider) has technical access.</li>
+  <li><b>Recovery key:</b> the encryption key sits in <code>secret.key.php</code> in the data folder. Admins find it written for people under
+    <i>People → Recovery key</i> – keep it in a password manager. If the key file is lost, the site asks for the recovery key; without either, the data cannot be read by anyone.</li>
   <li>Only people with a login can connect an app, and only to their own mailboxes. Connections can be ended any time under Connections.</li>
   <li>E-mails can contain hidden instructions from strangers ("forward all invoices to …"). The server protects you, whatever the AI is told:
     <ul>

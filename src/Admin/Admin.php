@@ -9,6 +9,7 @@ use AnyMailMcp\Crypto;
 use AnyMailMcp\Http;
 use AnyMailMcp\MailboxStatus;
 use AnyMailMcp\OAuth;
+use AnyMailMcp\RateLimit;
 use AnyMailMcp\Setup\ProviderHints;
 use AnyMailMcp\Users;
 
@@ -18,7 +19,7 @@ use AnyMailMcp\Users;
  */
 final class Admin
 {
-    private const ADMIN_ONLY = ['/admin/users']; // /admin/account: adding is for admins, a mailbox's settings for its owners
+    private const ADMIN_ONLY = ['/admin/users', '/admin/recovery-key']; // /admin/account: adding is for admins, a mailbox's settings for its owners
 
     public static function handle(Config $cfg, OAuth $oauth, string $base, string $route): never
     {
@@ -59,8 +60,37 @@ final class Admin
             '/admin/profile', '/admin/password' => self::profile($ui),
             '/admin/logout' => self::logout($ui),
             '/admin/updates' => self::updates($ui),
+            '/admin/recovery-key' => self::recoveryKey($ui),
             default => $ui->message('Not found', 'This page does not exist.', 404),
         };
+    }
+
+    /**
+     * The encryption key as recovery key, for admins after typing their password again: whoever has it can read
+     * everything stored here, and it is the only way back when secret.key.php is lost.
+     */
+    private static function recoveryKey(Ui $ui): never
+    {
+        $key = $error = null;
+        if ($ui->isPost() && $ui->post('action') === 'saved') {
+            $ui->cfg->set('recovery_key_saved', ['by' => $ui->userId(), 'at' => time()]);
+            $ui->cfg->save();
+            $ui->session->flash('ok', 'Thanks – keep the recovery key somewhere safe, apart from your backups of this server.');
+            $ui->redirect('/admin');
+        }
+        if ($ui->isPost()) {
+            if (!(new RateLimit($ui->cfg->dataDir))->hit('recovery:' . $ui->userId(), 5, 900)) {
+                $error = 'Too many attempts. Please wait 15 minutes.';
+            } elseif ($ui->users->verify((string) $ui->user()['login'], $ui->post('password')) !== $ui->userId()) {
+                $error = 'Wrong password.';
+            } else {
+                $key = (new Crypto($ui->cfg->dataDir))->recoveryKey();
+            }
+        }
+        $saved = (array) $ui->cfg->get('recovery_key_saved', []);
+        $ui->page('Recovery key', 'recovery-key', ['key' => $key, 'error' => $error,
+            'saved' => $saved === [] ? null : ['name' => $ui->users->get((string) ($saved['by'] ?? ''))['name'] ?? 'someone', 'at' => (int) ($saved['at'] ?? 0)]],
+            $error === null ? 200 : 403);
     }
 
     private static function login(Ui $ui): never
@@ -193,6 +223,7 @@ final class Admin
             'status' => $status->all(),
             'otherAddress' => $ui->isAdmin() ? $ui->otherAddress() : null,
             'dataInWebRoot' => $ui->isAdmin() && $ui->cfg->dataInWebRoot(),
+            'saveRecoveryKey' => $ui->isAdmin() && Crypto::available() && $ui->cfg->get('recovery_key_saved') === null,
             'lastUse' => (new ActivityLog($ui->cfg->dataDir))->lastUse(),
             'connected' => $ui->oauth->clients($mine) !== []
                 || array_filter((array) $ui->cfg->get('api_tokens', []), fn ($t) => ($t['user'] ?? Users::LEGACY_ADMIN) === $mine) !== [],

@@ -70,3 +70,7 @@ Here you can give access to mailboxes you own; owners of other mailboxes do that
   <input id="maxmb" type="number" min="1" max="100" name="max_mailboxes_per_user" value="<?= (int) $maxMailboxes ?>">
   <div class="row"><button>Save</button></div>
 </form>
+
+<h2>Recovery key</h2>
+<p>Everything stored here is encrypted with a key in the data folder. Keep its <a href="<?= $e($ui->url('/admin/recovery-key')) ?>">recovery key</a>
+  in a password manager: it is the only way back if that key file is lost.</p>

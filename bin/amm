@@ -10,10 +10,14 @@ declare(strict_types=1);
 //   php bin/amm remove-account <email>
 //   php bin/amm create-token <name>     static bearer token for clients without OAuth
 //   php bin/amm set <key> <json>        e.g. set public_url '"https://mail.example.com"'
+//   php bin/amm recovery-key            shows the recovery key (the encryption key, written for people)
+//   php bin/amm restore-key <key>       puts the key back from the recovery key, e.g. after a lost secret.key.php
+//   php bin/amm export-config           prints the decrypted configuration as JSON (contains secrets)
 
 use AnyMailMcp\Account;
 use AnyMailMcp\Config;
 use AnyMailMcp\Crypto;
+use AnyMailMcp\KeyMissing;
 use AnyMailMcp\Mail\Imap;
 use AnyMailMcp\Mail\Smtp;
 
@@ -22,10 +26,35 @@ if (PHP_SAPI !== 'cli') {
 }
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-$cfg = Config::load(dirname(__DIR__));
+$cmd = $argv[1] ?? 'help';
+if ($cmd === 'restore-key') {
+    $dataDir = Config::locateDataDir(dirname(__DIR__));
+    $key = Crypto::keyFromRecovery($argv[2] ?? '');
+    if ($key === null) {
+        fwrite(STDERR, "Usage: php bin/amm restore-key <recovery key>  (52 letters and digits)\n");
+        exit(1);
+    }
+    $old = is_file($dataDir . '/secret.key.php') ? file_get_contents($dataDir . '/secret.key.php') : null;
+    (new Crypto($dataDir))->restore($key);
+    try {
+        Config::read($dataDir);
+    } catch (KeyMissing) {
+        $old === null ? @unlink($dataDir . '/secret.key.php') : Config::atomicWrite($dataDir . '/secret.key.php', $old);
+        fwrite(STDERR, "This recovery key does not open this installation. Nothing changed.\n");
+        exit(1);
+    }
+    echo "Key restored. The installation works again.\n";
+    exit(0);
+}
+try {
+    $cfg = Config::load(dirname(__DIR__));
+} catch (KeyMissing $e) {
+    fwrite(STDERR, 'The configuration is encrypted and its key cannot be used (' . $e->getMessage() . ").\n"
+        . "Put secret.key.php back into the data folder, or run: php bin/amm restore-key <recovery key>\n");
+    exit(1);
+}
 $cfg->ensureDataDir();
 $crypto = new Crypto($cfg->dataDir);
-$cmd = $argv[1] ?? 'help';
 
 $ask = function (string $q, ?string $default = null): string {
     $v = readline($q . ($default !== null && $default !== '' ? " [$default]" : '') . ': ');
@@ -138,6 +167,15 @@ switch ($cmd) {
         echo "Saved.\n";
         break;
 
+    case 'recovery-key':
+        echo $crypto->recoveryKey() . "\nKeep it in a password manager, apart from your backups: it is the only way back if secret.key.php is lost.\n";
+        break;
+
+    case 'export-config':
+        echo json_encode($cfg->all(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+        break;
+
     default:
-        echo "Commands: set-password, add-account, accounts, test <email>, remove-account <email>, create-token <name>, set <key> <json>\n";
+        echo "Commands: set-password, add-account, accounts, test <email>, remove-account <email>, create-token <name>, set <key> <json>,\n"
+            . "          recovery-key, restore-key <key>, export-config\n";
 }

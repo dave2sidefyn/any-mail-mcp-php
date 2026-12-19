@@ -43,7 +43,7 @@ final class AdminFlowTest extends TestCase
 
     private function config(): string
     {
-        return (string) file_get_contents($this->dataDir . '/config.php');
+        return var_export(\AnyMailMcp\Config::read($this->dataDir), true);
     }
 
     public function testNewUserJourney(): void
