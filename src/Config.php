@@ -6,8 +6,9 @@ namespace AnyMailMcp;
 use RuntimeException;
 
 /**
- * Installation configuration, stored as data/config.php (a PHP file that returns an array,
- * so it prints nothing even if a misconfigured web server executes it).
+ * Installation configuration, stored encrypted in data/config.php (behind "<?php exit; ?>", so the file prints nothing
+ * even if a misconfigured web server executes it). Without ext-sodium, and in installations from before
+ * v1.1.0 until their next save, it is a PHP file that returns an array.
  *
  * Shape:
  *   users                array         people and their mailboxes, see Users
@@ -29,19 +30,50 @@ final class Config
     ) {
     }
 
+    private const GUARD = "<?php exit; ?>\n";
+
+    /** @throws KeyMissing when the configuration is encrypted and its key is missing or wrong */
     public static function load(string $appDir): self
     {
         $dataDir = self::locateDataDir($appDir);
+        return new self($appDir, $dataDir, self::read($dataDir));
+    }
+
+    /** The settings stored in a data folder (decrypted). */
+    public static function read(string $dataDir): array
+    {
         $file = $dataDir . '/config.php';
-        $data = [];
-        if (is_file($file)) {
-            $loaded = (static fn (string $f) => require $f)($file);
-            if (!is_array($loaded)) {
-                throw new RuntimeException('data/config.php does not return an array');
-            }
-            $data = $loaded;
+        if (!is_file($file)) {
+            return [];
         }
-        return new self($appDir, $dataDir, $data);
+        if (self::isEncrypted($dataDir)) {
+            $raw = trim(substr((string) file_get_contents($file), strlen(self::GUARD)));
+            try {
+                $json = (new Crypto($dataDir))->decrypt($raw);
+            } catch (KeyMissing $e) {
+                throw $e;
+            } catch (RuntimeException) {
+                throw new KeyMissing('secret.key.php does not match the configuration');
+            }
+            $data = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        } else {
+            $data = (static fn (string $f) => require $f)($file);
+        }
+        if (!is_array($data)) {
+            throw new RuntimeException('data/config.php does not hold the settings');
+        }
+        return $data;
+    }
+
+    public static function isEncrypted(string $dataDir): bool
+    {
+        $h = @fopen($dataDir . '/config.php', 'rb');
+        if ($h === false) {
+            return false;
+        }
+        $start = (string) fread($h, strlen(self::GUARD));
+        fclose($h);
+        return $start === self::GUARD;
     }
 
     /**
@@ -183,8 +215,9 @@ final class Config
     public function save(): void
     {
         $this->ensureDataDir();
-        $php = "<?php\n// any-mail-mcp-php configuration. Managed by setup/admin; edit with care.\nreturn "
-            . var_export($this->data, true) . ";\n";
+        $php = Crypto::available()
+            ? self::GUARD . (new Crypto($this->dataDir))->encrypt(json_encode($this->data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) . "\n"
+            : "<?php\n// any-mail-mcp-php configuration. Managed by setup/admin; edit with care.\nreturn " . var_export($this->data, true) . ";\n";
         self::atomicWrite($this->dataDir . '/config.php', $php);
         if (function_exists('opcache_invalidate')) {
             @opcache_invalidate($this->dataDir . '/config.php', true);

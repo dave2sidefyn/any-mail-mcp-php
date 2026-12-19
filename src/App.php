@@ -13,6 +13,9 @@ final class App
     {
         try {
             $cfg = Config::load($appDir);
+        } catch (KeyMissing $e) {
+            error_log('any-mail-mcp: config: ' . $e->getMessage());
+            Recovery::handle(Config::locateDataDir($appDir));
         } catch (Throwable $e) {
             error_log('any-mail-mcp: config: ' . $e->getMessage());
             Http::json(['error' => 'server_misconfigured', 'error_description' => 'Configuration cannot be loaded'], 500);
@@ -21,7 +24,9 @@ final class App
         $route = Http::route();
         $base = Http::baseUrl($cfg);
         $oauth = OAuth::forConfig($cfg);
-        (new Users($cfg))->migrateLegacy();
+        $users = new Users($cfg);
+        $users->migrateLegacy();
+        $users->migrateOwners();
 
         if (str_starts_with($route, '/signature-assets/')) {
             self::asset($cfg, substr($route, strlen('/signature-assets/')));

@@ -34,7 +34,11 @@ final class MailService
     private function accounts(): array
     {
         $all = $this->cfg->accounts();
-        return $this->user === null ? $all : array_intersect_key($all, array_flip($this->user['mailboxes']));
+        if ($this->user === null) {
+            return array_map(fn ($a) => Account::forLevel($a, 'full'), $all);
+        }
+        $mine = array_intersect_key($all, array_flip($this->user['mailboxes']));
+        return array_map(fn ($a) => Account::forLevel($a, \AnyMailMcp\Users::levelOf($this->user, $a['email'])), $mine);
     }
 
     public function account(string $email): array
@@ -71,7 +75,8 @@ final class MailService
         foreach ($this->accounts() as $a) {
             $out[] = ['account' => $a['email'], 'name' => $a['name'], 'language' => $a['language'],
                 'can_send' => $a['permissions']['send'], 'can_move' => $a['permissions']['move'],
-                'can_delete' => $a['permissions']['delete'], 'can_manage_folders' => $a['permissions']['folders']];
+                'can_delete' => $a['permissions']['delete'], 'can_manage_folders' => $a['permissions']['folders'],
+                'access' => $a['level'], 'can_write_drafts_and_flags' => $a['level'] !== 'read'];
         }
         return ['accounts' => $out];
     }

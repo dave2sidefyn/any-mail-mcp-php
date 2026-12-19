@@ -221,6 +221,7 @@ final class Outbox
     /** Sends an e-mail a person approved, exactly as it was shown to them. */
     public function sendApproved(array $acc, array $item, ?SendGuard $record = null): array
     {
+        Account::requirePermission($acc, 'send', 'Sending'); // still allowed now, not only when it was asked for
         $r = $this->transmit($acc, Mime::withoutBcc($item['message']), $item['recipients'], $item['message']);
         if ($r['sent'] === true) {
             $record?->recordSent($acc['email'], $item['recipients']);

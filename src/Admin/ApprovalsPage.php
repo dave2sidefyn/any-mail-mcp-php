@@ -11,8 +11,8 @@ use AnyMailMcp\Tools;
 use Throwable;
 
 /**
- * What the AI asked for and a safety rule held back. The person who asked (or an admin) sends or discards it.
- * Approved items run with the permissions of the person who asked – an admin approving does not widen them.
+ * What the AI asked for and a safety rule held back. The person who asked (or an owner of the mailbox) sends or discards it.
+ * Admins see only their own: an item holds the whole e-mail. Approved items run with the permissions of the person who asked.
  */
 final class ApprovalsPage
 {
@@ -27,7 +27,7 @@ final class ApprovalsPage
         if ($ui->isPost()) {
             $id = $ui->post('id');
             $item = $queue->get($id);
-            if ($item === null || (!$ui->isAdmin() && $item['user'] !== $ui->userId())) {
+            if ($item === null || !$ui->canSee($item)) {
                 $ui->session->flash('warn', 'This request is gone – it was handled already or expired.');
                 $ui->redirect('/admin/approvals');
             }
@@ -41,7 +41,7 @@ final class ApprovalsPage
             }
             $ui->redirect('/admin/approvals');
         }
-        $items = $queue->list($ui->isAdmin() ? null : $ui->userId());
+        $items = array_values(array_filter($queue->list(), fn ($item) => $ui->canSee($item)));
         $ui->page('Approvals', 'approvals', ['items' => $items, 'names' => array_map(fn ($u) => $u['name'], $ui->users->all())]);
     }
 

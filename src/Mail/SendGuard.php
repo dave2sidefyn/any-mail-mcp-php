@@ -28,7 +28,7 @@ final class SendGuard
         private readonly array $who,
         private readonly string $baseUrl,
     ) {
-        $this->known = new FileStore($cfg->dataDir . '/known.php');
+        $this->known = new FileStore($cfg->dataDir . '/known.php', new \AnyMailMcp\Crypto($cfg->dataDir));
     }
 
     /** Settings of a mailbox with defaults (see Account::normalize). */

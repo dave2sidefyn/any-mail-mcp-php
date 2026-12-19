@@ -6,7 +6,10 @@ namespace AnyMailMcp\Admin;
 use AnyMailMcp\UserError;
 use AnyMailMcp\Users;
 
-/** Admins add people, choose their mailboxes and role, create invitation links and remove people. */
+/**
+ * Admins add people, choose their role, create invitation links and remove people. Mailbox access can be given here
+ * only for mailboxes the admin owns – otherwise an admin could give it to themselves (see Accounts).
+ */
 final class People
 {
     public function __construct(private readonly Ui $ui)
@@ -25,6 +28,7 @@ final class People
                     'update' => $this->update(),
                     'invite' => $this->link($ui->post('id'), $ui->users->newInvite($ui->post('id'))),
                     'remove' => $this->remove(),
+                    'settings' => $this->settings(),
                     default => null,
                 };
             } catch (UserError $e) {
@@ -35,8 +39,9 @@ final class People
             }
         }
         $ui->page('People', 'people', [
-            'users' => $ui->users->all(), 'me' => $ui->userId(), 'mailboxes' => array_keys($ui->cfg->accounts()),
+            'users' => $ui->users->all(), 'me' => $ui->userId(), 'mailboxes' => array_keys($ui->ownedAccounts()),
             'invite' => $invite, 'error' => $error,
+            'allowUserMailboxes' => $ui->cfg->get('allow_user_mailboxes') === true, 'maxMailboxes' => $ui->maxMailboxesPerUser(),
         ], $error ? 400 : 200);
     }
 
@@ -58,8 +63,21 @@ final class People
         if ($id === $this->ui->userId() && $role !== 'admin') {
             throw new UserError('You cannot take away your own admin role. Ask another admin.');
         }
-        $this->ui->users->update($id, ['role' => in_array($role, Users::ROLES, true) ? $role : 'user', 'mailboxes' => $this->mailboxes()]);
+        $current = $this->ui->users->get($id)['mailboxes'] ?? [];
+        $notMine = array_diff($current, array_keys($this->ui->ownedAccounts())); // left as they are
+        $this->ui->users->update($id, ['role' => in_array($role, Users::ROLES, true) ? $role : 'user',
+            'mailboxes' => array_merge($notMine, $this->mailboxes())]);
         $this->ui->session->flash('ok', 'Saved. Mailbox changes apply right away, also in connected apps.');
+        return null;
+    }
+
+    /** Whether people who are not admins may add mailboxes of their own, and how many each. */
+    private function settings(): ?array
+    {
+        $this->ui->cfg->set('allow_user_mailboxes', isset($_POST['allow_user_mailboxes']));
+        $this->ui->cfg->set('max_mailboxes_per_user', max(1, min(100, (int) $this->ui->post('max_mailboxes_per_user'))));
+        $this->ui->cfg->save();
+        $this->ui->session->flash('ok', 'Saved.');
         return null;
     }
 
@@ -83,10 +101,10 @@ final class People
         return ['name' => $this->ui->users->get($id)['name'] ?? '', 'url' => $this->ui->url('/invite?t=' . $token)];
     }
 
-    /** @return list<string> posted mailbox addresses that exist */
+    /** @return list<string> posted mailbox addresses that the signed-in admin owns */
     private function mailboxes(): array
     {
         $posted = is_array($_POST['mailboxes'] ?? null) ? array_keys($_POST['mailboxes']) : [];
-        return array_values(array_intersect(array_map('strval', $posted), array_keys($this->ui->cfg->accounts())));
+        return array_values(array_intersect(array_map('strval', $posted), array_keys($this->ui->ownedAccounts())));
     }
 }

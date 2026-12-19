@@ -17,17 +17,19 @@ final class Approvals
     public const TTL = 7 * 86400;
 
     private readonly string $dir;
+    private readonly Crypto $crypto;
 
     public function __construct(string $dataDir)
     {
         $this->dir = $dataDir . '/approvals';
+        $this->crypto = new Crypto($dataDir);
     }
 
     public function add(array $item): string
     {
         $id = bin2hex(random_bytes(12));
         $item = ['id' => $id, 'created' => time(), 'expires' => time() + self::TTL] + $item;
-        (new FileStore($this->dir . '/' . $id . '_' . preg_replace('/[^a-z0-9]/', '', (string) $item['user']) . '.php'))
+        (new FileStore($this->dir . '/' . $id . '_' . preg_replace('/[^a-z0-9]/', '', (string) $item['user']) . '.php', $this->crypto))
             ->transaction(function (array &$d) use ($item): void {
                 $d = $item;
             });
@@ -40,7 +42,7 @@ final class Approvals
         if ($file === null) {
             return null;
         }
-        $item = (new FileStore($file))->transaction(fn (array &$d) => $d);
+        $item = (new FileStore($file, $this->crypto))->transaction(fn (array &$d) => $d);
         if (($item['expires'] ?? 0) < time()) {
             $this->remove($id);
             return null;

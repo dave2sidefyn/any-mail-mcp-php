@@ -1,7 +1,7 @@
 <?php
 /**
  * @var array $acc normalized account @var bool $isNew @var list<array{0: string, 1: string}> $notice
- * @var array<string, string> $people id => label @var list<string> $access @var list<array> $activity @var list<string> $languages @var string $action @var bool $sameSmtpPassword @var list<array> $hints @var bool $failed
+ * @var array<string, string> $people id => label @var array<string, string> $access id => level @var list<string> $owners @var array<string, true> $held paused after a password reset @var bool $byAddress share by typing a login (people who are not admins) @var list<array> $activity @var list<string> $languages @var string $action @var bool $sameSmtpPassword @var list<array> $hints @var bool $failed
  * @var AnyMailMcp\Admin\Ui $ui @var Closure $e @var Closure $view
  */
 $labels = ['en' => 'English', 'de' => 'Deutsch'];
@@ -72,7 +72,7 @@ IMAP is for reading, SMTP for sending.</p>
   <fieldset>
     <legend>Safety rules</legend>
     <p class="muted">The server enforces these – Claude cannot get around them, whatever an e-mail tells it. What needs approval waits under
-      <b>Approvals</b> until the person who asked (or an admin) sends it.</p>
+      <b>Approvals</b> until the person who asked (or an owner of the mailbox) sends it.</p>
     <?php $sf = $acc['safety']; ?>
     <label>When sending needs approval</label>
     <?php foreach (['new' => ['Only for new recipients (recommended)', 'Replies and e-mails to addresses this mailbox wrote to before go out directly – also colleagues on your own domain and the trusted addresses below. The first e-mail to anyone else waits for you. This stops e-mails that trick Claude into sending data to strangers.'],
@@ -92,10 +92,28 @@ IMAP is for reading, SMTP for sending.</p>
 
   <fieldset>
     <legend>Who can use this mailbox</legend>
-    <p class="muted">These people see this mailbox in their Claude or ChatGPT. Add people under <a href="<?= $e($ui->url('/admin/users')) ?>">People</a>.</p>
-    <?php foreach ($people as $id => $label): ?>
-    <label class="check"><input type="checkbox" name="access[<?= $e($id) ?>]" value="1"<?= in_array($id, $access, true) ? ' checked' : '' ?>> <?= $e($label) ?></label>
-    <?php endforeach ?>
+    <p class="muted"><b>Uses</b>: sees this mailbox in their Claude or ChatGPT – <b>read only</b> (nothing changes in the mailbox),
+      <b>read and drafts</b> (also drafts and flags, never sends) or <b>full</b> (everything the permissions above allow).
+      <b>Owner</b>: changes these settings, decides who may use it and sees all its activity and approvals.
+      Admins of this site see neither the content nor the settings of a mailbox they do not own.</p>
+    <table class="access">
+      <tr><th>Person</th><th>Uses</th><th>Owner</th></tr>
+      <?php foreach ($people as $id => $label): ?>
+      <tr><td><?= $e($label) ?><?php if (isset($held[$id])): ?><br><span class="muted small">Paused: their password was reset with a link from an admin.
+        Give access again once you know it was really them.</span><?php endif ?></td>
+        <td><select name="access[<?= $e($id) ?>]" aria-label="What <?= $e($label) ?> may do"><?php foreach (['' => '–', 'read' => 'Read only', 'drafts' => 'Read and drafts', 'full' => 'Full'] as $v => $t): ?>
+          <option value="<?= $v ?>"<?= ($access[$id] ?? '') === $v ? ' selected' : '' ?>><?= $t ?></option><?php endforeach ?></select></td>
+        <td><input type="checkbox" name="owners[<?= $e($id) ?>]" value="1" aria-label="<?= $e($label) ?> owns it"<?= in_array($id, $owners, true) ? ' checked' : '' ?>></td></tr>
+      <?php endforeach ?>
+      <?php if ($byAddress): ?>
+      <tr><td><label for="share_login">Share with someone else – their login e-mail</label>
+          <input id="share_login" type="email" name="share_login" placeholder="colleague@your-domain.com"></td>
+        <td><select name="share_level" aria-label="What they may do"><?php foreach (['read' => 'Read only', 'drafts' => 'Read and drafts', 'full' => 'Full'] as $v => $t): ?>
+          <option value="<?= $v ?>"<?= $v === 'read' ? ' selected' : '' ?>><?= $t ?></option><?php endforeach ?></select></td>
+        <td><input type="checkbox" name="share_owner" value="1" aria-label="They own it too"></td></tr>
+      <?php endif ?>
+    </table>
+    <?php if ($byAddress): ?><p class="hint">Only people who already have a login on this site. An admin invites new people.</p><?php endif ?>
   </fieldset>
 
   <label class="check"><input type="checkbox" name="save_anyway" value="1"> Save anyway if the connection test fails</label>

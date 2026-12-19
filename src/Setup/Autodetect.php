@@ -12,6 +12,9 @@ namespace AnyMailMcp\Setup;
  *   5. guessing common host names and checking which ports answer
  *
  * Result: ['source' => string, 'imap' => [host, port, encryption, username], 'smtp' => [...]] or null.
+ *
+ * With $publicOnly (someone who is not an admin adds a mailbox) only public addresses are contacted: each fetch is pinned
+ * to the address that was checked and follows no redirects, and guessed hosts are checked before a port is tried.
  */
 final class Autodetect
 {
@@ -19,6 +22,10 @@ final class Autodetect
 
     /** @var list<string> */
     public array $log = [];
+
+    public function __construct(private readonly bool $publicOnly = false)
+    {
+    }
 
     public function detect(string $email): ?array
     {
@@ -161,7 +168,7 @@ final class Autodetect
         $out = [];
         foreach (['imap', 'smtp'] as $k) {
             foreach ($hosts[$k] as $h) {
-                if (gethostbyname($h) === $h) {
+                if (gethostbyname($h) === $h || ($this->publicOnly && \AnyMailMcp\NetGuard::hostProblem($h) !== null)) {
                     continue;
                 }
                 foreach ($ports[$k] as [$port, $enc]) {
@@ -187,8 +194,18 @@ final class Autodetect
 
     private function fetch(string $url): ?string
     {
+        $pin = null;
+        if ($this->publicOnly) {
+            $host = (string) parse_url($url, PHP_URL_HOST);
+            $pin = \AnyMailMcp\NetGuard::publicAddress($host);
+            if ($pin === null) {
+                $this->log[] = $url . ' → skipped (not a public address)';
+                return null;
+            }
+            $pin = $host . ':443:' . (str_contains($pin, ':') ? '[' . $pin . ']' : $pin);
+        }
         $ctx = stream_context_create([
-            'http' => ['timeout' => 5, 'follow_location' => 1, 'max_redirects' => 3, 'ignore_errors' => true,
+            'http' => ['timeout' => 5, 'follow_location' => $pin === null ? 1 : 0, 'max_redirects' => 3, 'ignore_errors' => true,
                 'header' => "User-Agent: any-mail-mcp-php autoconfig\r\nAccept: application/xml, text/xml\r\n"],
             'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
         ]);
@@ -197,13 +214,16 @@ final class Autodetect
             curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3,
                 CURLOPT_TIMEOUT => 6, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
                 CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_USERAGENT => 'any-mail-mcp-php autoconfig']);
+            if ($pin !== null) {
+                curl_setopt_array($c, [CURLOPT_FOLLOWLOCATION => false, CURLOPT_RESOLVE => [$pin]]);
+            }
             $body = curl_exec($c);
             $code = curl_getinfo($c, CURLINFO_RESPONSE_CODE);
             $this->log[] = $url . ' → ' . ($body === false ? 'unreachable' : $code);
             return is_string($body) && $code === 200 && strlen($body) < 200_000 ? $body : null;
         }
-        if (!ini_get('allow_url_fopen')) {
-            $this->log[] = 'cannot fetch ' . $url . ' (no curl, allow_url_fopen off)';
+        if (!ini_get('allow_url_fopen') || $pin !== null) { // without curl the checked address cannot be pinned
+            $this->log[] = 'cannot fetch ' . $url . ' (needs curl here)';
             return null;
         }
         $body = @file_get_contents($url, false, $ctx, 0, 200_000);

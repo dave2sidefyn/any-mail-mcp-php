@@ -36,11 +36,18 @@ without the <b>send</b> permission Claude only writes drafts, which you send you
 <?= $view('partials/connect-steps', ['base' => $base, 'mcpUrl' => $base . '/mcp']) ?>
 
 <h2>4. Invite your team (optional)</h2>
-<p>Under <b>People</b> an admin adds colleagues and ticks which mailboxes each may use – e.g. everyone gets <code>info@</code>,
-only the support team <code>support@</code>. Each person gets an invitation link, chooses a password and connects their own Claude or ChatGPT
+<p>Under <b>People</b> an admin adds colleagues. Who may use a mailbox is decided by its <b>owners</b> in the mailbox settings
+– e.g. everyone gets <code>info@</code>, only the support team <code>support@</code>. Each person gets an invitation link, chooses a password and connects their own Claude or ChatGPT
 with the same connector URL. Claude then shows them only their mailboxes.</p>
 <ul>
-  <li><b>Admins</b> manage mailboxes, people and settings – and can use mailboxes like everyone else.</li>
+  <li><b>Admins</b> manage people and the site, and add mailboxes. They see that other mailboxes exist, never their content.</li>
+  <li><b>Owners</b> of a mailbox (whoever added it, plus anyone they make owner) change its settings, decide who uses it and see all its activity and approvals.
+    Whoever knows the mailbox password and may add mailboxes can add it again to become an owner.</li>
+  <li>Owners share a mailbox <b>read only</b> (nothing changes in it), <b>read and drafts</b> (drafts and flags, never sends) or <b>full</b>
+    (everything its permissions allow).</li>
+  <li>Under <b>People → Own mailboxes</b> an admin can let everyone add mailboxes of their own (off by default, with a limit per person).
+    Those mailboxes can only use public mail servers.</li>
+  <li>A <b>password reset link</b> comes from an admin. For safety, using one pauses that person's mailboxes until an owner gives access again in the mailbox settings.</li>
   <li><b>Users</b> see their mailboxes, their activity and their connections; they never see mailbox passwords.</li>
   <li>Everyone can set a <b>personal signature</b> per mailbox (e.g. their own name under support@); otherwise the mailbox signature is used.</li>
   <li>Removing a person signs them out of all apps at once. <b>Activity</b> shows who did what, <b>Statistics</b> how much each person, app and mailbox is used.</li>
@@ -48,7 +55,10 @@ with the same connector URL. Claude then shows them only their mailboxes.</p>
 
 <h2>Safety</h2>
 <ul>
-  <li>Mail passwords are stored encrypted on your server; Claude never sees them.</li>
+  <li>E-mails are not stored – they only pass through. Settings, people, mail passwords, e-mails waiting for approval and the activity log are stored encrypted on your server; Claude never sees the passwords.
+    As with any software on your own server, whoever administers it (you or your hosting provider) has technical access.</li>
+  <li><b>Recovery key:</b> the encryption key sits in <code>secret.key.php</code> in the data folder. Admins find it written for people under
+    <i>People → Recovery key</i> – keep it in a password manager. If the key file is lost, the site asks for the recovery key; without either, the data cannot be read by anyone.</li>
   <li>Only people with a login can connect an app, and only to their own mailboxes. Connections can be ended any time under Connections.</li>
   <li>E-mails can contain hidden instructions from strangers ("forward all invoices to …"). The server protects you, whatever the AI is told:
     <ul>

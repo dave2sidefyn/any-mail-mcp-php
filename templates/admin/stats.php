@@ -1,6 +1,6 @@
 <?php /** @var array $s @var int $days @var ?string $person @var array<string, string> $names @var array<string, string> $people id => name (admins with a team)
- *  @var int $peopleTotal @var int $mailboxesTotal @var AnyMailMcp\Admin\Ui $ui @var Closure $e */
-$admin = $ui->isAdmin();
+ *  @var int $peopleTotal @var int $mailboxesTotal @var bool $owner owns a mailbox (sees everyone's use there) @var AnyMailMcp\Admin\Ui $ui @var Closure $e */
+$admin = $owner; // the per-person view is for owners; being admin adds only the total of other mailboxes
 $t = $s['totals'];
 $n = fn (int $x) => number_format($x, 0, '.', "\u{2009}");
 $day = fn (?string $d) => $d === null ? '–' : ($d === date('Y-m-d') ? 'today' : ($d === date('Y-m-d', strtotime('-1 day')) ? 'yesterday' : date('M j', (int) strtotime($d))));
@@ -22,6 +22,9 @@ $share = fn (int $v, int $of) => $of > 0 ? max(2, (int) round(100 * $v / $of)) :
 ?>
 <p class="muted"><?= $admin ? 'How Claude, ChatGPT and other apps are used with your mailboxes – and by whom.' : 'How you use Claude, ChatGPT and other apps with your mailboxes.' ?>
   Only counts are kept here, never message contents.</p>
+<?php if ($s['hidden'] > 0): ?>
+  <p class="muted">Plus <b><?= $n($s['hidden']) ?></b> action<?= $s['hidden'] === 1 ? '' : 's' ?> in mailboxes you don't own – their owners see the details.</p>
+<?php endif ?>
 
 <form method="get" class="filters">
   <select name="days" aria-label="Period">

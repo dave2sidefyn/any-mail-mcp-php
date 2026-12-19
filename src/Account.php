@@ -15,6 +15,11 @@ namespace AnyMailMcp;
  *   permissions  [send, move, delete, folders]   all false by default; drafts and flags are always allowed
  *   signature    [text, html, images => [key => file], images_mode => link|embed]
  *   safety       [approval: new|always|never, trusted: [address or @domain], max_per_hour, max_bulk]   see SendGuard
+ *   owners       list of person ids (see Users) who manage the mailbox: settings, password, who may use it, signature,
+ *                its whole activity and approvals. Admins of the installation are not owners by role – they see that
+ *                a mailbox exists, never what is in it. Missing in configs from before 1.1 (see Users::migrateOwners).
+ *   public_only  true when its server settings were last saved by someone who is not an admin: then the IMAP and
+ *                SMTP hosts must resolve to public addresses before every connection (see NetGuard)
  */
 final class Account
 {
@@ -37,6 +42,8 @@ final class Account
         return [
             'email' => $email,
             'name' => (string) ($a['name'] ?? ''),
+            'public_only' => (bool) ($a['public_only'] ?? false),
+            'owners' => array_values(array_unique(array_map('strval', array_filter((array) ($a['owners'] ?? []), 'is_scalar')))),
             'language' => in_array($a['language'] ?? 'en', I18n::LANGUAGES, true) ? $a['language'] : 'en',
             'imap' => $server((array) ($a['imap'] ?? []), 993, 'ssl'),
             'smtp' => $server((array) ($a['smtp'] ?? []), 587, 'starttls'),
@@ -71,9 +78,19 @@ final class Account
         ];
     }
 
-    /** Copy of the account with decrypted server passwords, for connecting. */
+    /**
+     * Copy of the account with decrypted server passwords, for connecting. Every connection goes through here,
+     * so this is also where a mailbox set up by someone who is not an admin is kept off private networks.
+     */
     public static function withSecrets(array $a, Crypto $crypto): array
     {
+        if ($a['public_only'] ?? false) {
+            foreach (['imap' => 'IMAP', 'smtp' => 'SMTP'] as $k => $label) {
+                if (($problem = NetGuard::hostProblem($a[$k]['host'])) !== null) {
+                    throw new UserError($label . ': ' . $problem);
+                }
+            }
+        }
         foreach (['imap', 'smtp'] as $k) {
             $a[$k]['password'] = $crypto->decrypt($a[$k]['password']);
         }
@@ -82,12 +99,36 @@ final class Account
 
     public static function requirePermission(array $a, string $permission, string $what): void
     {
+        if (($a['level'] ?? 'full') !== 'full') {
+            self::denyLevel($a, $what);
+        }
         if (empty($a['permissions'][$permission])) {
             throw new UserError(sprintf(
-                '%s is not allowed for %s. The administrator can enable the "%s" permission for this account.',
+                '%s is not allowed for %s. An owner of the mailbox can enable the "%s" permission.',
                 $what, $a['email'], $permission,
             ));
         }
+    }
+
+    /**
+     * Narrows an account to what a person may do there (Users::LEVELS): below "full" the mailbox permissions are off;
+     * "read" also forbids drafts and flags (checked in Tools). Adds "level".
+     */
+    public static function forLevel(array $a, string $level): array
+    {
+        $a['level'] = $level;
+        if ($level !== 'full') {
+            $a['permissions'] = array_fill_keys(self::PERMISSIONS, false);
+        }
+        return $a;
+    }
+
+    public static function denyLevel(array $a, string $what): never
+    {
+        throw new UserError(sprintf(
+            '%s is not possible: your access to %s is "%s". An owner of the mailbox can give you more.',
+            $what, $a['email'], ['read' => 'read only', 'drafts' => 'read and drafts'][$a['level'] ?? 'read'] ?? (string) $a['level'],
+        ));
     }
 
     private static function str(mixed $v): ?string

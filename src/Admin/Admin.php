@@ -9,16 +9,17 @@ use AnyMailMcp\Crypto;
 use AnyMailMcp\Http;
 use AnyMailMcp\MailboxStatus;
 use AnyMailMcp\OAuth;
+use AnyMailMcp\RateLimit;
 use AnyMailMcp\Setup\ProviderHints;
 use AnyMailMcp\Users;
 
 /**
  * Router for the setup wizard (/setup), invitations (/invite) and the signed-in area (/admin...).
- * Everyone signs in here; admins additionally manage mailboxes and people. Plain HTML forms, no JavaScript.
+ * Everyone signs in here; owners manage their mailboxes, admins also people and the site. Plain HTML forms, no JavaScript.
  */
 final class Admin
 {
-    private const ADMIN_ONLY = ['/admin/account', '/admin/users'];
+    private const ADMIN_ONLY = ['/admin/users', '/admin/recovery-key']; // /admin/account: adding is for admins, a mailbox's settings for its owners
 
     public static function handle(Config $cfg, OAuth $oauth, string $base, string $route): never
     {
@@ -59,8 +60,37 @@ final class Admin
             '/admin/profile', '/admin/password' => self::profile($ui),
             '/admin/logout' => self::logout($ui),
             '/admin/updates' => self::updates($ui),
+            '/admin/recovery-key' => self::recoveryKey($ui),
             default => $ui->message('Not found', 'This page does not exist.', 404),
         };
+    }
+
+    /**
+     * The encryption key as recovery key, for admins after typing their password again: whoever has it can read
+     * everything stored here, and it is the only way back when secret.key.php is lost.
+     */
+    private static function recoveryKey(Ui $ui): never
+    {
+        $key = $error = null;
+        if ($ui->isPost() && $ui->post('action') === 'saved') {
+            $ui->cfg->set('recovery_key_saved', ['by' => $ui->userId(), 'at' => time()]);
+            $ui->cfg->save();
+            $ui->session->flash('ok', 'Thanks – keep the recovery key somewhere safe, apart from your backups of this server.');
+            $ui->redirect('/admin');
+        }
+        if ($ui->isPost()) {
+            if (!(new RateLimit($ui->cfg->dataDir))->hit('recovery:' . $ui->userId(), 5, 900)) {
+                $error = 'Too many attempts. Please wait 15 minutes.';
+            } elseif ($ui->users->verify((string) $ui->user()['login'], $ui->post('password')) !== $ui->userId()) {
+                $error = 'Wrong password.';
+            } else {
+                $key = (new Crypto($ui->cfg->dataDir))->recoveryKey();
+            }
+        }
+        $saved = (array) $ui->cfg->get('recovery_key_saved', []);
+        $ui->page('Recovery key', 'recovery-key', ['key' => $key, 'error' => $error,
+            'saved' => $saved === [] ? null : ['name' => $ui->users->get((string) ($saved['by'] ?? ''))['name'] ?? 'someone', 'at' => (int) ($saved['at'] ?? 0)]],
+            $error === null ? 200 : 403);
     }
 
     private static function login(Ui $ui): never
@@ -93,11 +123,19 @@ final class Admin
         if ($ui->isPost()) {
             $error = Users::passwordProblem($ui->post('password'), $ui->post('password2'));
             if ($error === null) {
+                $reset = $user['password_hash'] !== null; // a reset, not a first invitation
                 $ui->users->setPassword($id, $ui->post('password'));
+                if ($reset) {
+                    $ui->users->pauseAccess($id); // an admin made the link: owners confirm before mailboxes open again
+                }
                 $ui->session->endAll($id);
                 $ui->oauth->revokeUser($id); // a reset link also signs out apps connected with the old password
                 $ui->session->start($id);
-                $ui->session->flash('ok', 'Welcome, ' . $user['name'] . '! Your password is set. Now connect Claude or ChatGPT.');
+                $held = $ui->users->get($id)['held'];
+                $paused = $reset && ($held['mailboxes'] !== [] || $held['owned'] !== []);
+                $ui->session->flash($paused ? 'warn' : 'ok', $paused
+                    ? 'Your new password is set. For safety, your mailboxes are paused until an owner of each gives access again – see below.'
+                    : 'Welcome, ' . $user['name'] . '! Your password is set. Now connect Claude or ChatGPT.');
                 $ui->redirect('/admin');
             }
         }
@@ -161,13 +199,23 @@ final class Admin
         $usedBy = [];
         foreach ($users as $u) {
             foreach ($u['mailboxes'] as $mb) {
-                $usedBy[$mb][] = $u['name'];
+                $level = Users::levelOf($u, $mb);
+                $usedBy[$mb][] = $u['name'] . ($level === 'full' ? '' : ' (' . ($level === 'read' ? 'read only' : 'drafts') . ')');
             }
         }
         $mine = $ui->userId();
+        // Admins also see that other mailboxes exist (address, owners, people, whether it connects) – nothing more.
+        $others = $ui->isAdmin() ? array_diff_key($ui->cfg->accounts(), $accounts) : [];
         $ui->page('Overview', 'dashboard', [
             'mcpUrl' => $ui->url('/mcp'),
             'accounts' => $accounts,
+            'others' => $others,
+            'owned' => array_keys($ui->ownedAccounts()),
+            'names' => array_map(fn ($u) => $u['name'], $users),
+            'held' => $user['held'],
+            'levels' => $user['levels'],
+            'canAdd' => $ui->addMailboxProblem() === null,
+            'heldOwners' => array_map(fn ($a) => $ui->users->heldOwnersOf($a['email']), $others),
             'mine' => $user['mailboxes'],
             'personal' => $user['signatures'],
             'usedBy' => $usedBy,
@@ -175,6 +223,7 @@ final class Admin
             'status' => $status->all(),
             'otherAddress' => $ui->isAdmin() ? $ui->otherAddress() : null,
             'dataInWebRoot' => $ui->isAdmin() && $ui->cfg->dataInWebRoot(),
+            'saveRecoveryKey' => $ui->isAdmin() && Crypto::available() && $ui->cfg->get('recovery_key_saved') === null,
             'lastUse' => (new ActivityLog($ui->cfg->dataDir))->lastUse(),
             'connected' => $ui->oauth->clients($mine) !== []
                 || array_filter((array) $ui->cfg->get('api_tokens', []), fn ($t) => ($t['user'] ?? Users::LEGACY_ADMIN) === $mine) !== [],
@@ -186,18 +235,20 @@ final class Admin
         $accounts = $ui->visibleAccounts();
         $account = isset($_GET['account']) && isset($accounts[(string) $_GET['account']]) ? (string) $_GET['account'] : null;
         $all = $ui->users->all();
-        // People see their own activity; admins everyone's, optionally filtered by person.
-        $person = $ui->isAdmin()
+        // People see their own activity, owners everything in their mailboxes (optionally filtered by person).
+        // Being admin adds nothing: entries name subjects and recipients.
+        $owner = $ui->ownedAccounts() !== [];
+        $person = $owner
             ? (isset($_GET['person']) && isset($all[(string) $_GET['person']]) ? (string) $_GET['person'] : null)
             : $ui->userId();
         $changes = ($_GET['changes'] ?? '') === '1';
         $names = array_map(fn ($u) => $u['name'], $all);
-        $entries = (new ActivityLog($ui->cfg->dataDir))->recent($account, $changes, 300, $person);
+        $entries = (new ActivityLog($ui->cfg->dataDir))->recent($account, $changes, 300, $person, fn ($x) => $ui->canSee($x));
         $others = array_filter($entries, fn ($x) => ($x['user'] ?? null) !== null && $x['user'] !== $ui->userId()) !== [];
         $ui->page('Activity', 'activity', [
-            'entries' => $entries, 'showNames' => $ui->isAdmin() && (count($all) > 1 || $others),
+            'entries' => $entries, 'showNames' => $owner && (count($all) > 1 || $others),
             'accounts' => array_keys($accounts), 'account' => $account, 'changes' => $changes,
-            'people' => $ui->isAdmin() && count($all) > 1 ? $names : [], 'person' => $person, 'names' => $names,
+            'people' => $owner && count($all) > 1 ? $names : [], 'person' => $person, 'names' => $names,
         ]);
     }
 
@@ -205,14 +256,18 @@ final class Admin
     {
         $days = in_array((int) ($_GET['days'] ?? 30), [7, 30, 90, 365], true) ? (int) ($_GET['days'] ?? 30) : 30;
         $all = $ui->users->all();
-        $person = $ui->isAdmin()
-            ? (isset($_GET['person']) && isset($all[(string) $_GET['person']]) ? (string) $_GET['person'] : null)
-            : $ui->userId();
-        $s = (new \AnyMailMcp\Stats($ui->cfg->dataDir))->summary($days, $person);
+        // Same rule as the activity log: details for your own use and for mailboxes you own. Admins get the rest as one number.
+        $owner = $ui->ownedAccounts() !== [];
+        $person = $owner && isset($_GET['person']) && isset($all[(string) $_GET['person']]) ? (string) $_GET['person'] : null;
+        $s = (new \AnyMailMcp\Stats($ui->cfg->dataDir))->summary($days, $person,
+            fn (?string $user, ?string $account) => $ui->canSee(['user' => $user, 'account' => $account]));
+        if (!$ui->isAdmin()) {
+            $s['hidden'] = 0;
+        }
         $ui->page('Statistics', 'stats', [
-            's' => $s, 'days' => $days, 'person' => $person,
+            's' => $s, 'days' => $days, 'person' => $person, 'owner' => $owner,
             'names' => array_map(fn ($u) => $u['name'], $all) + $s['names'],
-            'people' => $ui->isAdmin() && count($all) > 1 ? array_map(fn ($u) => $u['name'], $all) : [],
+            'people' => $owner && count($all) > 1 ? array_map(fn ($u) => $u['name'], $all) : [],
             'peopleTotal' => count($all), 'mailboxesTotal' => count($ui->visibleAccounts()),
         ]);
     }
