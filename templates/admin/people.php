@@ -3,7 +3,7 @@
  *  @var AnyMailMcp\Admin\Ui $ui @var Closure $e */
 $boxes = function (string $prefix, array $selected) use ($mailboxes, $e): string {
     if ($mailboxes === []) {
-        return '<p class="muted">No mailboxes yet.</p>';
+        return '<p class="muted">You own no mailbox. Owners give access in the settings of their mailbox.</p>';
     }
     $out = '';
     foreach ($mailboxes as $mb) {
@@ -12,10 +12,11 @@ $boxes = function (string $prefix, array $selected) use ($mailboxes, $e): string
     return $out;
 };
 $roleSelect = fn (string $role) => '<select name="role"><option value="user"' . ($role === 'user' ? ' selected' : '') . '>User – uses the mailboxes below</option>'
-    . '<option value="admin"' . ($role === 'admin' ? ' selected' : '') . '>Admin – also manages mailboxes and people</option></select>';
+    . '<option value="admin"' . ($role === 'admin' ? ' selected' : '') . '>Admin – also manages people and adds mailboxes</option></select>';
 ?>
 <p class="muted">Everyone in your team signs in with their own e-mail and password and connects their own Claude or ChatGPT.
-They only see the mailboxes you tick here – and they never see mailbox passwords.</p>
+They only see the mailboxes they were given – and they never see mailbox passwords.
+Here you can give access to mailboxes you own; owners of other mailboxes do that in the mailbox settings.</p>
 <?php if ($error): ?><div class="alert err"><?= $e($error) ?></div><?php endif ?>
 <?php if ($invite): ?>
 <div class="alert ok"><b>Invitation link for <?= $e($invite['name']) ?></b> – copy it and send it to them (chat, e-mail …). It works once, for 7 days:</div>
@@ -30,7 +31,7 @@ They only see the mailboxes you tick here – and they never see mailbox passwor
   <form method="post">
     <?= $ui->csrf() ?><input type="hidden" name="id" value="<?= $e($id) ?>">
     <label>Role</label><?= $roleSelect($u['role']) ?>
-    <label>Mailboxes <?= $e($u['name']) ?> can use in Claude / ChatGPT</label>
+    <label>Your mailboxes <?= $e($u['name']) ?> can use in Claude / ChatGPT</label>
     <?= $boxes('m', $u['mailboxes']) ?>
     <div class="row">
       <button name="action" value="update">Save</button>
@@ -50,7 +51,7 @@ They only see the mailboxes you tick here – and they never see mailbox passwor
     <div><label for="plogin">E-mail (their login)</label><input id="plogin" name="login" type="email" placeholder="alex@your-domain.com" required></div>
   </div>
   <label>Role</label><?= $roleSelect('user') ?>
-  <label>Mailboxes they can use</label>
+  <label>Your mailboxes they can use</label>
   <?= $boxes('n', []) ?>
   <div class="row"><button>Add and create invitation link</button></div>
 </form>

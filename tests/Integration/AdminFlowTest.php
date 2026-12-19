@@ -84,10 +84,11 @@ final class AdminFlowTest extends TestCase
         $this->assertStringContainsString('No settings found', $html);
         $this->assertStringNotContainsString('enc:v1', $html, 'passwords never go back to the browser');
 
-        // The new mailbox is pre-ticked for the admin who adds it.
-        $this->assertSame(1, preg_match('~name="access\[([a-z0-9]+)\]" value="1" checked~', $html, $m), 'admin pre-selected');
+        // The new mailbox is pre-ticked for the admin who adds it: they use and own it.
+        $this->assertSame(1, preg_match('~name="access\[([a-z0-9]+)\]" value="1" aria-label="[^"]*" checked~', $html, $m), 'admin pre-selected');
         $me = $m[1];
-        $form = fn (int $smtpPort) => ['csrf' => $csrf, 'action' => 'save', 'name' => 'Alice', 'language' => 'de', 'access' => [$me => '1'],
+        $this->assertMatchesRegularExpression('~name="owners\[' . $me . '\]" value="1" aria-label="[^"]*" checked~', $html, 'admin owns what they add');
+        $form = fn (int $smtpPort) => ['csrf' => $csrf, 'action' => 'save', 'name' => 'Alice', 'language' => 'de', 'access' => [$me => '1'], 'owners' => [$me => '1'],
             'imap' => ['host' => TestEnv::HOST, 'port' => 3993, 'encryption' => 'ssl', 'username' => 'alice@example.test', 'skip_cert' => '1'],
             'smtp' => ['host' => TestEnv::HOST, 'port' => $smtpPort, 'encryption' => 'ssl', 'username' => 'alice@example.test', 'skip_cert' => '1', 'same_password' => '1'],
             'permissions' => ['send' => '1']];

@@ -15,7 +15,9 @@ use AnyMailMcp\Setup\ProviderHints;
 use Throwable;
 
 /**
- * Add, edit, test and remove mailboxes.
+ * Add, edit, test and remove mailboxes. Only the owners of a mailbox open its settings – being admin is not enough.
+ * Admins add mailboxes (and own what they add). Whoever adds an address that exists already and proves its password
+ * becomes a co-owner; an admin may remove a mailbox nobody owns any more.
  *
  * Adding is two steps: address + password → autodetected settings to review → "Test and save".
  * The form in progress (with the password, encrypted) is kept in the admin session, never in
@@ -36,6 +38,7 @@ final class Accounts
     {
         $action = $this->ui->isPost() ? $this->ui->post('action') : '';
         if (!isset($_GET['email'])) {
+            $this->ui->requireAdmin();
             match ($action) {
                 'detect' => $this->detect(),
                 'save' => $this->save(null),
@@ -46,6 +49,13 @@ final class Accounts
         $stored = $this->ui->cfg->accounts()[$email] ?? null;
         if ($stored === null) {
             $this->ui->message('Not found', 'Unknown mailbox.', 404);
+        }
+        if (!$this->ui->isOwner($email)) {
+            if ($action === 'remove' && $this->ui->isAdmin() && $stored['owners'] === []) {
+                $this->remove($email);
+            }
+            $this->ui->message('Owners only', 'Only the owners of ' . $email . ' can open its settings. '
+                . 'Ask one of them – or, if you know the mailbox password, add it again under "Add mailbox" to become an owner.', 403);
         }
         match ($action) {
             'save' => $this->save($stored),
@@ -74,8 +84,8 @@ final class Accounts
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
             $this->start('Please enter the e-mail address and its password.');
         }
-        if (isset($this->ui->cfg->accounts()[$email])) {
-            $this->start($email . ' is already set up.');
+        if (($existing = $this->ui->cfg->accounts()[$email] ?? null) !== null) {
+            $this->claim($existing, $password);
         }
         $found = (new Autodetect())->detect($email);
         $secret = $this->crypto->encrypt($password);
@@ -97,6 +107,31 @@ final class Accounts
         $this->showForm($stored, false);
     }
 
+    /**
+     * Someone adds an address that is set up already. Knowing its password gives the same rights as adding it:
+     * they become an owner (and may use it). Otherwise they learn only that it exists.
+     */
+    private function claim(array $stored, string $password): never
+    {
+        $email = $stored['email'];
+        if ($this->ui->isOwner($email)) {
+            $this->ui->redirect('/admin/account?email=' . rawurlencode($email));
+        }
+        $acc = Account::withSecrets($stored, $this->crypto);
+        $acc['imap']['password'] = $password;
+        try {
+            (new Imap($acc))->folders();
+        } catch (Throwable) {
+            $this->start($email . ' is already set up, and this password does not sign in to it. Ask an owner of the mailbox to give you access.');
+        }
+        $me = $this->ui->userId();
+        $this->ui->users->setOwners($email, array_merge($stored['owners'], [$me]));
+        $this->ui->cfg->save();
+        $this->ui->users->setMailboxUsers($email, array_merge($this->ui->users->usersOf($email), [$me]));
+        $this->ui->session->flash('ok', 'The password is right – you are now an owner of ' . $email . '.');
+        $this->ui->redirect('/admin/account?email=' . rawurlencode($email));
+    }
+
     /** @param array|null $stored the saved account, or null while adding a new one */
     private function save(?array $stored): never
     {
@@ -105,13 +140,17 @@ final class Accounts
             $this->start('The form expired. Please start again.');
         }
         $acc = $this->fromPost($base);
-        $notice = array_map(fn ($m) => ['err', $m], $this->validate($acc));
+        $owners = $this->postedOwners();
+        $notice = array_map(fn ($m) => ['err', $m], array_merge($this->validate($acc), $this->serverChangeProblems($acc, $stored),
+            $owners === [] ? ['A mailbox needs at least one owner.'] : []));
         if ($notice === []) {
             [$ok, $notice] = $this->connectionTest($acc);
             if (!$ok && $this->ui->post('save_anyway') === '') {
                 array_unshift($notice, ['err', 'The connection test failed. Fix the settings, or tick "Save anyway".']);
             } else {
                 $this->persist($acc);
+                $this->ui->users->setOwners($acc['email'], $owners);
+                $this->ui->cfg->save();
                 $this->ui->users->setMailboxUsers($acc['email'], $this->postedAccess());
                 (new MailboxStatus($this->ui->cfg, $this->crypto))->check($acc);
                 $this->ui->session->set(self::DRAFT, null);
@@ -149,6 +188,38 @@ final class Accounts
     {
         $posted = is_array($_POST['access'] ?? null) ? array_map('strval', array_keys($_POST['access'])) : [];
         return array_values(array_intersect($posted, array_keys($this->ui->users->all())));
+    }
+
+    /** @return list<string> ids of the people ticked as owners */
+    private function postedOwners(): array
+    {
+        $posted = is_array($_POST['owners'] ?? null) ? array_map('strval', array_keys($_POST['owners'])) : [];
+        return array_values(array_intersect($posted, array_keys($this->ui->users->all())));
+    }
+
+    /**
+     * A changed server (host, port, encryption, certificate check) gets the stored password only if it is typed again:
+     * otherwise whoever can edit the form could send it to a server of their own and read it there.
+     * Freshly typed passwords are new ciphertexts (random nonce), so they never equal a stored one.
+     * @return list<string>
+     */
+    private function serverChangeProblems(array $acc, ?array $stored): array
+    {
+        if ($stored === null) {
+            return [];
+        }
+        $storedSecrets = [$stored['imap']['password'], $stored['smtp']['password']];
+        $out = [];
+        foreach (['imap' => 'IMAP', 'smtp' => 'SMTP'] as $k => $label) {
+            $changed = false;
+            foreach (['host', 'port', 'encryption', 'validate_cert'] as $f) {
+                $changed = $changed || $acc[$k][$f] !== $stored[$k][$f];
+            }
+            if ($changed && in_array($acc[$k]['password'], $storedSecrets, true)) {
+                $out[] = 'You changed the ' . $label . ' server settings: please enter the ' . $label . ' password again.';
+            }
+        }
+        return $out;
     }
 
     /** The account the posted form edits: the session draft (same address) or the stored account. */
@@ -257,6 +328,8 @@ final class Accounts
             'people' => array_map(fn ($u) => $u['name'] . ' (' . $u['login'] . ')', $this->ui->users->all()),
             'access' => isset($_POST['access']) || ($this->ui->isPost() && $this->ui->post('action') === 'save') ? $this->postedAccess()
                 : ($isNew ? [$this->ui->userId()] : $this->ui->users->usersOf($acc['email'])),
+            'owners' => isset($_POST['owners']) || ($this->ui->isPost() && $this->ui->post('action') === 'save') ? $this->postedOwners()
+                : ($isNew ? [$this->ui->userId()] : $acc['owners']),
             'activity' => $isNew ? [] : (new ActivityLog($this->ui->cfg->dataDir))->recent($acc['email'], false, 8),
             'action' => $this->ui->url('/admin/account' . ($isNew ? '' : '?email=' . rawurlencode($acc['email']))),
             'sameSmtpPassword' => $acc['smtp']['password'] === $acc['imap']['password'],

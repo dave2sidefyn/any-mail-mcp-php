@@ -1,7 +1,7 @@
 <?php
 /**
  * @var array $acc normalized account @var bool $isNew @var list<array{0: string, 1: string}> $notice
- * @var array<string, string> $people id => label @var list<string> $access @var list<array> $activity @var list<string> $languages @var string $action @var bool $sameSmtpPassword @var list<array> $hints @var bool $failed
+ * @var array<string, string> $people id => label @var list<string> $access @var list<string> $owners @var list<array> $activity @var list<string> $languages @var string $action @var bool $sameSmtpPassword @var list<array> $hints @var bool $failed
  * @var AnyMailMcp\Admin\Ui $ui @var Closure $e @var Closure $view
  */
 $labels = ['en' => 'English', 'de' => 'Deutsch'];
@@ -92,10 +92,17 @@ IMAP is for reading, SMTP for sending.</p>
 
   <fieldset>
     <legend>Who can use this mailbox</legend>
-    <p class="muted">These people see this mailbox in their Claude or ChatGPT. Add people under <a href="<?= $e($ui->url('/admin/users')) ?>">People</a>.</p>
-    <?php foreach ($people as $id => $label): ?>
-    <label class="check"><input type="checkbox" name="access[<?= $e($id) ?>]" value="1"<?= in_array($id, $access, true) ? ' checked' : '' ?>> <?= $e($label) ?></label>
-    <?php endforeach ?>
+    <p class="muted"><b>Uses</b>: sees this mailbox in their Claude or ChatGPT.
+      <b>Owner</b>: changes these settings, decides who may use it and sees all its activity and approvals.
+      Admins of this site see neither the content nor the settings of a mailbox they do not own.</p>
+    <table class="access">
+      <tr><th>Person</th><th>Uses</th><th>Owner</th></tr>
+      <?php foreach ($people as $id => $label): ?>
+      <tr><td><?= $e($label) ?></td>
+        <td><input type="checkbox" name="access[<?= $e($id) ?>]" value="1" aria-label="<?= $e($label) ?> uses it"<?= in_array($id, $access, true) ? ' checked' : '' ?>></td>
+        <td><input type="checkbox" name="owners[<?= $e($id) ?>]" value="1" aria-label="<?= $e($label) ?> owns it"<?= in_array($id, $owners, true) ? ' checked' : '' ?>></td></tr>
+      <?php endforeach ?>
+    </table>
   </fieldset>
 
   <label class="check"><input type="checkbox" name="save_anyway" value="1"> Save anyway if the connection test fails</label>

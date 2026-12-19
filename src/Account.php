@@ -15,6 +15,9 @@ namespace AnyMailMcp;
  *   permissions  [send, move, delete, folders]   all false by default; drafts and flags are always allowed
  *   signature    [text, html, images => [key => file], images_mode => link|embed]
  *   safety       [approval: new|always|never, trusted: [address or @domain], max_per_hour, max_bulk]   see SendGuard
+ *   owners       list of person ids (see Users) who manage the mailbox: settings, password, who may use it, signature,
+ *                its whole activity and approvals. Admins of the installation are not owners by role – they see that
+ *                a mailbox exists, never what is in it. Missing in configs from before 1.1 (see Users::migrateOwners).
  */
 final class Account
 {
@@ -37,6 +40,7 @@ final class Account
         return [
             'email' => $email,
             'name' => (string) ($a['name'] ?? ''),
+            'owners' => array_values(array_unique(array_map('strval', array_filter((array) ($a['owners'] ?? []), 'is_scalar')))),
             'language' => in_array($a['language'] ?? 'en', I18n::LANGUAGES, true) ? $a['language'] : 'en',
             'imap' => $server((array) ($a['imap'] ?? []), 993, 'ssl'),
             'smtp' => $server((array) ($a['smtp'] ?? []), 587, 'starttls'),

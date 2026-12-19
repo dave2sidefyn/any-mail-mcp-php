@@ -1,7 +1,7 @@
 <?php
 /** @var array $acc @var array $sig @var ?string $error @var ?string $logoUrl @var list<array{text: ?string, html: ?string, preview: ?string}> $variants
  *  @var bool $undo
- *  @var bool $isAdmin @var bool $uses @var ?array $personal @var ?string $personalPreview
+ *  @var bool $isAdmin (owner of the mailbox) @var bool $uses @var ?array $personal @var ?string $personalPreview
  *  @var AnyMailMcp\Admin\Ui $ui @var Closure $e */
 $q = '?email=' . rawurlencode($acc['email']);
 ?>
@@ -34,7 +34,7 @@ $q = '?email=' . rawurlencode($acc['email']);
 <?php endif ?>
 
 <h2>Mailbox signature</h2>
-<p class="muted">Used for everyone without a personal signature<?= $isAdmin ? '' : ' – only an admin can change it' ?>.
+<p class="muted">Used for everyone without a personal signature<?= $isAdmin ? '' : ' – only an owner of the mailbox can change it' ?>.
   <?php if (count($variants) > 1): ?><b><?= count($variants) ?> variants</b> – one is picked at random for each e-mail.<?php endif ?></p>
 
 <?php if ($undo && $isAdmin): ?>

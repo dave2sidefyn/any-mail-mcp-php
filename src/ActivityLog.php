@@ -40,15 +40,18 @@ final class ActivityLog
         });
     }
 
-    /** @return list<array> newest first */
-    public function recent(?string $account = null, bool $changesOnly = false, int $limit = 200, ?string $user = null): array
+    /**
+     * @param ?callable(array $entry): bool $visible only entries the viewer may see
+     * @return list<array> newest first
+     */
+    public function recent(?string $account = null, bool $changesOnly = false, int $limit = 200, ?string $user = null, ?callable $visible = null): array
     {
         $all = $this->store->transaction(fn (array &$d) => $d['entries'] ?? []);
         $out = [];
         for ($i = count($all) - 1; $i >= 0 && count($out) < $limit; $i--) {
             $e = $all[$i] + ['user' => null];
             if (($account === null || $e['account'] === $account) && ($user === null || $e['user'] === $user)
-                && (!$changesOnly || !in_array($e['tool'], self::READ_TOOLS, true))) {
+                && (!$changesOnly || !in_array($e['tool'], self::READ_TOOLS, true)) && ($visible === null || $visible($e))) {
                 $out[] = $e;
             }
         }

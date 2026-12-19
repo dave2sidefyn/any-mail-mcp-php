@@ -7,7 +7,7 @@ use AnyMailMcp\Account;
 use AnyMailMcp\Mail\Signature;
 
 /**
- * Signature editor for one mailbox. Admins edit the mailbox signature (text, optional HTML, optional logo);
+ * Signature editor for one mailbox. Owners of the mailbox edit the mailbox signature (text, optional HTML, optional logo);
  * everyone who uses the mailbox can set a personal signature that replaces it in their own e-mails.
  *
  * The logo is stored in <data>/signature-assets/ and referenced in the HTML as "cid:logo". Replaced logos are kept:
@@ -35,7 +35,8 @@ final class Signatures
         $email = strtolower((string) ($_GET['email'] ?? ''));
         $acc = $this->ui->cfg->accounts()[$email] ?? null;
         $uses = in_array($email, $this->ui->user()['mailboxes'], true);
-        if ($acc === null || (!$uses && !$this->ui->isAdmin())) {
+        $owner = $acc !== null && $this->ui->isOwner($email);
+        if ($acc === null || (!$uses && !$owner)) {
             $this->ui->message('Not found', 'Unknown mailbox.', 404);
         }
         $error = null;
@@ -44,8 +45,8 @@ final class Signatures
             if ($action === 'personal' && $uses) {
                 $this->savePersonal($acc);
             }
-            if (!$this->ui->isAdmin()) {
-                $error = 'Only an admin can change the mailbox signature.';
+            if (!$owner) {
+                $error = 'Only an owner of the mailbox can change the mailbox signature.';
             } else {
                 $error = match ($action) {
                     'variant_save' => $this->saveVariant($acc),
@@ -55,7 +56,7 @@ final class Signatures
                 };
             }
         }
-        if ($this->ui->isAdmin() && isset($_GET['edit'])) {
+        if ($owner && isset($_GET['edit'])) {
             $this->editor($acc, $error);
         }
         $sig = $this->ui->cfg->accounts()[$email]['signature'];
@@ -63,7 +64,7 @@ final class Signatures
         $personal = $this->ui->user()['signatures'][$email] ?? null;
         $undo = $this->ui->session->get('sig_undo');
         $this->ui->page('Signature – ' . $email, 'signature', [
-            'acc' => $acc, 'sig' => $sig, 'error' => $error, 'isAdmin' => $this->ui->isAdmin(), 'uses' => $uses,
+            'acc' => $acc, 'sig' => $sig, 'error' => $error, 'isAdmin' => $owner, 'uses' => $uses,
             'logoUrl' => $logo,
             'variants' => array_map(fn ($v) => ['preview' => $this->preview($v, $sig)] + $v, self::variants($sig)),
             'undo' => is_array($undo) && ($undo['email'] ?? null) === $email,

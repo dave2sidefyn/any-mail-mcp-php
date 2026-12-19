@@ -21,7 +21,9 @@ final class App
         $route = Http::route();
         $base = Http::baseUrl($cfg);
         $oauth = OAuth::forConfig($cfg);
-        (new Users($cfg))->migrateLegacy();
+        $users = new Users($cfg);
+        $users->migrateLegacy();
+        $users->migrateOwners();
 
         if (str_starts_with($route, '/signature-assets/')) {
             self::asset($cfg, substr($route, strlen('/signature-assets/')));

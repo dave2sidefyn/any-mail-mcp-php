@@ -18,7 +18,7 @@ use AnyMailMcp\Users;
  */
 final class Admin
 {
-    private const ADMIN_ONLY = ['/admin/account', '/admin/users'];
+    private const ADMIN_ONLY = ['/admin/users']; // /admin/account: adding is for admins, a mailbox's settings for its owners
 
     public static function handle(Config $cfg, OAuth $oauth, string $base, string $route): never
     {
@@ -165,9 +165,14 @@ final class Admin
             }
         }
         $mine = $ui->userId();
+        // Admins also see that other mailboxes exist (address, owners, people, whether it connects) – nothing more.
+        $others = $ui->isAdmin() ? array_diff_key($ui->cfg->accounts(), $accounts) : [];
         $ui->page('Overview', 'dashboard', [
             'mcpUrl' => $ui->url('/mcp'),
             'accounts' => $accounts,
+            'others' => $others,
+            'owned' => array_keys($ui->ownedAccounts()),
+            'names' => array_map(fn ($u) => $u['name'], $users),
             'mine' => $user['mailboxes'],
             'personal' => $user['signatures'],
             'usedBy' => $usedBy,
@@ -186,18 +191,20 @@ final class Admin
         $accounts = $ui->visibleAccounts();
         $account = isset($_GET['account']) && isset($accounts[(string) $_GET['account']]) ? (string) $_GET['account'] : null;
         $all = $ui->users->all();
-        // People see their own activity; admins everyone's, optionally filtered by person.
-        $person = $ui->isAdmin()
+        // People see their own activity, owners everything in their mailboxes (optionally filtered by person).
+        // Being admin adds nothing: entries name subjects and recipients.
+        $owner = $ui->ownedAccounts() !== [];
+        $person = $owner
             ? (isset($_GET['person']) && isset($all[(string) $_GET['person']]) ? (string) $_GET['person'] : null)
             : $ui->userId();
         $changes = ($_GET['changes'] ?? '') === '1';
         $names = array_map(fn ($u) => $u['name'], $all);
-        $entries = (new ActivityLog($ui->cfg->dataDir))->recent($account, $changes, 300, $person);
+        $entries = (new ActivityLog($ui->cfg->dataDir))->recent($account, $changes, 300, $person, fn ($x) => $ui->canSee($x));
         $others = array_filter($entries, fn ($x) => ($x['user'] ?? null) !== null && $x['user'] !== $ui->userId()) !== [];
         $ui->page('Activity', 'activity', [
-            'entries' => $entries, 'showNames' => $ui->isAdmin() && (count($all) > 1 || $others),
+            'entries' => $entries, 'showNames' => $owner && (count($all) > 1 || $others),
             'accounts' => array_keys($accounts), 'account' => $account, 'changes' => $changes,
-            'people' => $ui->isAdmin() && count($all) > 1 ? $names : [], 'person' => $person, 'names' => $names,
+            'people' => $owner && count($all) > 1 ? $names : [], 'person' => $person, 'names' => $names,
         ]);
     }
 

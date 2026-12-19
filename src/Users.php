@@ -15,7 +15,9 @@ namespace AnyMailMcp;
  *     created
  *   ]
  *
- * Admins manage mailboxes, people and settings; everyone (admins too) uses only the mailboxes assigned to them.
+ * Admins manage people and the installation. Each mailbox has its own owners (accounts[email].owners, see Account):
+ * only they change its settings and decide who may use it. Admins see that a mailbox exists, never its content.
+ * Everyone (owners and admins too) uses in Claude/ChatGPT only the mailboxes listed under "mailboxes".
  */
 final class Users
 {
@@ -186,6 +188,49 @@ final class Users
         $users = (array) $this->cfg->get('users', []);
         unset($users[$id]);
         $this->cfg->set('users', $users);
+        $accounts = (array) $this->cfg->get('accounts', []);
+        foreach ($accounts as &$acc) {
+            if (is_array($acc) && isset($acc['owners'])) {
+                $acc['owners'] = array_values(array_diff(array_map('strval', (array) $acc['owners']), [$id]));
+            }
+        }
+        unset($acc);
+        $this->cfg->set('accounts', $accounts);
+        $this->cfg->save();
+    }
+
+    /** Sets who owns a mailbox (unknown ids are dropped). Does not save. */
+    public function setOwners(string $mailbox, array $ids): void
+    {
+        $accounts = (array) $this->cfg->get('accounts', []);
+        if (!is_array($accounts[$mailbox] ?? null)) {
+            throw new UserError('Unknown mailbox.');
+        }
+        $accounts[$mailbox]['owners'] = array_values(array_intersect(array_unique(array_map('strval', $ids)), array_keys($this->all())));
+        $this->cfg->set('accounts', $accounts);
+    }
+
+    public function owns(string $id, string $mailbox): bool
+    {
+        return in_array($id, $this->cfg->accounts()[$mailbox]['owners'] ?? [], true);
+    }
+
+    /**
+     * Mailboxes from before owners existed are owned by the admins of that moment – they managed them until now,
+     * so nothing changes for them. Runs once per mailbox: an empty owner list (everyone left) stays empty.
+     */
+    public function migrateOwners(): void
+    {
+        $accounts = (array) $this->cfg->get('accounts', []);
+        $missing = array_filter($accounts, fn ($a) => is_array($a) && !array_key_exists('owners', $a));
+        if ($missing === [] || $this->cfg->get('users', []) === []) {
+            return;
+        }
+        $admins = array_keys(array_filter($this->all(), fn ($u) => $u['role'] === 'admin'));
+        foreach (array_keys($missing) as $email) {
+            $accounts[$email]['owners'] = $admins;
+        }
+        $this->cfg->set('accounts', $accounts);
         $this->cfg->save();
     }
 

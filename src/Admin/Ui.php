@@ -48,11 +48,29 @@ final class Ui
         }
     }
 
-    /** Mailboxes the signed-in person sees in the admin area: all for admins, their own otherwise. */
+    /** Mailboxes the signed-in person uses or owns – the only ones whose details they may see. Being admin adds none. */
     public function visibleAccounts(): array
     {
-        $all = $this->cfg->accounts();
-        return $this->isAdmin() ? $all : array_intersect_key($all, array_flip($this->user()['mailboxes'] ?? []));
+        $mine = $this->user()['mailboxes'] ?? [];
+        return array_filter($this->cfg->accounts(), fn ($a) => in_array($a['email'], $mine, true) || $this->isOwner($a['email']));
+    }
+
+    /** Mailboxes the signed-in person owns: they change its settings and see everyone's activity and approvals in it. */
+    public function ownedAccounts(): array
+    {
+        return array_filter($this->cfg->accounts(), fn ($a) => $this->isOwner($a['email']));
+    }
+
+    public function isOwner(string $mailbox): bool
+    {
+        $id = $this->session->userId();
+        return $id !== null && in_array($id, $this->cfg->accounts()[$mailbox]['owners'] ?? [], true);
+    }
+
+    /** An activity entry or approval is visible to the person it belongs to and to the owners of its mailbox. */
+    public function canSee(array $item): bool
+    {
+        return ($item['user'] ?? null) === $this->userId() || (is_string($item['account'] ?? null) && $this->isOwner($item['account']));
     }
 
     /** Pins the site address on the first admin sign-in over HTTPS (see Http::baseUrl). */
@@ -73,10 +91,12 @@ final class Ui
         return is_string($fixed) && $fixed !== '' && !Http::isLocal() && Http::isHttps($this->cfg) && rtrim($fixed, '/') !== $here ? $here : null;
     }
 
-    /** Requests waiting for the signed-in person (admins: everyone's). Cheap – reads file names only. */
+    /** Requests waiting for the signed-in person: their own, and everyone's in mailboxes they own. */
     public function pendingApprovals(): int
     {
-        return (new \AnyMailMcp\Approvals($this->cfg->dataDir))->count($this->isAdmin() ? null : $this->userId());
+        $queue = new \AnyMailMcp\Approvals($this->cfg->dataDir);
+        return $this->ownedAccounts() === [] ? $queue->count($this->userId()) // cheap: file names only
+            : count(array_filter($queue->list(), fn ($item) => $this->canSee($item)));
     }
 
     public function url(string $path): string
