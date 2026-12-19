@@ -88,7 +88,7 @@ final class Tools
         $danger = ['readOnlyHint' => false, 'destructiveHint' => true, 'openWorldHint' => true];
 
         $t = [
-            ['list_accounts', 'List the configured mailboxes and what each may do (send, move, delete, folders).', [], [], $ro + ['openWorldHint' => false]],
+            ['list_accounts', 'List the configured mailboxes and what you may do in each: access read (only reading), drafts (also drafts and flags) or full, and send, move, delete, folders.', [], [], $ro + ['openWorldHint' => false]],
             ['list_folders', 'List the folders of a mailbox, with roles (sent, drafts, trash). with_counts adds total and unread counts.',
                 $acc + ['with_counts' => $b('Include message and unread counts (slower)')], ['account'], $ro],
             ['list_messages', 'List or search messages in a folder, newest first, with optional filters (sender, subject, text, dates, unread, flagged) and paging (limit 1–100, default 20).' . self::UNTRUSTED,
@@ -170,6 +170,12 @@ final class Tools
         $m = $this->mail;
         $o = $this->outbox;
         $acc = $m->account((string) $args['account']);
+        if ($acc['level'] === 'read') {
+            if (!in_array($name, ['list_folders', 'list_messages', 'read_message', 'get_thread', 'get_attachment'], true)) {
+                Account::denyLevel($acc, ActivityLog::LABELS[$name] ?? $name);
+            }
+            $args['mark_seen'] = false; // reading leaves no trace
+        }
         $folder = (string) ($args['folder'] ?? 'INBOX');
         // Resolve before approvals so the queued action and permanent-delete checks use the real folder.
         if (isset($args['folder']) && !in_array($name, ['create_folder', 'rename_folder', 'delete_folder'], true)) {

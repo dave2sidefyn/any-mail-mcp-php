@@ -112,6 +112,11 @@ final class UserMailboxesTest extends TestCase
             'permissions' => ['send' => '1', 'move' => '1', 'delete' => '1', 'folders' => '1']];
         $this->assertSame(302, $this->http('POST', '/admin/account?email=bob%40example.test', $keep)[0]);
         $this->assertSame([$benId], (new \AnyMailMcp\Users($this->cfg()))->usersOf('bob@example.test'));
+        $keep['access'] = [$benId => 'drafts'];
+        $this->assertSame(302, $this->http('POST', '/admin/account?email=bob%40example.test', $keep)[0]);
+        $this->assertSame('drafts', \AnyMailMcp\Users::levelOf($this->cfg()->get('users')[$benId] + ['levels' => []], 'bob@example.test'));
+        [, , $html] = $this->http('GET', '/admin');
+        $this->assertStringContainsString('Your access: <b>read and drafts</b>', $html);
 
         // Changing a server (with the password) makes the mailbox public-only: a private host is refused.
         $keep['imap']['port'] = 3994;

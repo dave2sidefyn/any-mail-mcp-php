@@ -43,6 +43,8 @@ with the same connector URL. Claude then shows them only their mailboxes.</p>
   <li><b>Admins</b> manage people and the site, and add mailboxes. They see that other mailboxes exist, never their content.</li>
   <li><b>Owners</b> of a mailbox (whoever added it, plus anyone they make owner) change its settings, decide who uses it and see all its activity and approvals.
     Whoever knows the mailbox password can add it again to become an owner.</li>
+  <li>Owners share a mailbox <b>read only</b> (nothing changes in it), <b>read and drafts</b> (drafts and flags, never sends) or <b>full</b>
+    (everything its permissions allow).</li>
   <li>Under <b>People → Own mailboxes</b> an admin can let everyone add mailboxes of their own (off by default, with a limit per person).
     Those mailboxes can only use public mail servers.</li>
   <li>A <b>password reset link</b> comes from an admin. For safety, using one pauses that person's mailboxes until an owner ticks them again in the mailbox settings.</li>

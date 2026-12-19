@@ -1,5 +1,5 @@
 <?php /** @var string $mcpUrl @var array<string, array> $accounts used or owned @var array<string, array> $others (admins: everything else)
- *  @var list<string> $owned @var bool $canAdd @var array $held the viewer's paused access @var array<string, list<string>> $heldOwners @var array<string, string> $names id => name @var list<string> $mine @var array<string, array> $personal @var array<string, list<string>> $usedBy
+ *  @var list<string> $owned @var bool $canAdd @var array<string, string> $levels mailbox => level @var array $held the viewer's paused access @var array<string, list<string>> $heldOwners @var array<string, string> $names id => name @var list<string> $mine @var array<string, array> $personal @var array<string, list<string>> $usedBy
  *  @var int $people @var array<string, array> $status @var array<string, int> $lastUse @var bool $connected @var AnyMailMcp\Admin\Ui $ui @var Closure $e @var Closure $view */
 $admin = $ui->isAdmin();
 $ago = function (?int $t): string {
@@ -69,6 +69,7 @@ $q = fn (string $email) => rawurlencode($email);
       <?php if ($own): ?>Used by: <?= $e(implode(', ', $usedBy[$email] ?? []) ?: 'nobody yet') ?><br><?php endif ?>
       <?php if (!$uses): ?>You own it but don't use it in Claude yet.<br><?php endif ?>
       May: <?= $e($perm($a)) ?><br>
+      <?php if ($uses && ($levels[$email] ?? 'full') !== 'full'): ?>Your access: <b><?= $levels[$email] === 'read' ? 'read only' : 'read and drafts' ?></b><br><?php endif ?>
       Last used by AI: <?= $e($ago($lastUse[$email] ?? null)) ?><br>
       Signature: <?= $uses && isset($personal[$email]) ? 'your personal one' : ($a['signature']['text'] !== null || $a['signature']['html'] !== null || $a['signature']['variants'] !== [] ? 'mailbox signature' : 'none') ?>
     </div>

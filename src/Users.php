@@ -11,6 +11,7 @@ namespace AnyMailMcp;
  *     password_hash  null until the invitation was accepted
  *     invite_hash, invite_exp   one-time invitation link (sha256 of the token)
  *     mailboxes      list of mailbox addresses this person may use through Claude/ChatGPT
+ *     levels         [mailbox => read|drafts|full]  what they may do there (missing = full), see LEVELS
  *     signatures     [mailbox => [text, html]]  personal signature per mailbox (falls back to the mailbox signature)
  *     held           [mailboxes, owned, since]  access paused after a password reset (see pauseAccess)
  *     created
@@ -23,6 +24,13 @@ namespace AnyMailMcp;
 final class Users
 {
     public const ROLES = ['admin', 'user'];
+    /**
+     * How much a person may do in a mailbox shared with them, set by its owners. The mailbox permissions stay the upper limit.
+     *   read    read, search, open attachments – nothing changes in the mailbox
+     *   drafts  also drafts (incl. replies and forwards as drafts) and flags
+     *   full    everything the mailbox permits (send, move, delete, folders)
+     */
+    public const LEVELS = ['read', 'drafts', 'full'];
     public const INVITE_TTL = 7 * 86400;
     /** Login of the account created from a pre-1.0 single admin password. */
     public const LEGACY_ADMIN = 'admin';
@@ -163,6 +171,7 @@ final class Users
             }
             if (isset($fields['mailboxes'])) {
                 $u['mailboxes'] = array_values(array_unique($fields['mailboxes']));
+                $u['levels'] = array_intersect_key($u['levels'], array_flip($u['mailboxes']));
             }
         });
         $this->cfg->save();
@@ -275,14 +284,22 @@ final class Users
         $this->cfg->save();
     }
 
-    /** Gives (or takes away) one mailbox to/from a set of people. */
-    public function setMailboxUsers(string $mailbox, array $ids): void
+    /**
+     * Gives (or takes away) one mailbox to/from a set of people.
+     * @param array<string, string> $levels id => level for the people in $ids; others keep theirs (new ones: full)
+     */
+    public function setMailboxUsers(string $mailbox, array $ids, array $levels = []): void
     {
         $users = (array) $this->cfg->get('users', []);
         foreach ($users as $id => &$u) {
             $list = array_values(array_diff((array) ($u['mailboxes'] ?? []), [$mailbox]));
+            $u['levels'] = (array) ($u['levels'] ?? []);
             if (in_array((string) $id, $ids, true)) {
                 $list[] = $mailbox;
+                $level = $levels[(string) $id] ?? $u['levels'][$mailbox] ?? 'full';
+                $u['levels'][$mailbox] = in_array($level, self::LEVELS, true) ? $level : 'full';
+            } else {
+                unset($u['levels'][$mailbox]);
             }
             $u['mailboxes'] = $list;
             if (in_array((string) $id, $ids, true) && isset($u['held']['mailboxes'])) { // using it again ends a pause
@@ -295,6 +312,12 @@ final class Users
         unset($u);
         $this->cfg->set('users', $users);
         $this->cfg->save();
+    }
+
+    /** What a person may do in a mailbox they use (see LEVELS). */
+    public static function levelOf(array $user, string $mailbox): string
+    {
+        return $user['levels'][$mailbox] ?? 'full';
     }
 
     /** @return list<string> ids of the people who may use a mailbox */
@@ -361,6 +384,7 @@ final class Users
             'invite_exp' => (int) ($u['invite_exp'] ?? 0),
             'mailboxes' => array_values(array_map('strtolower', array_filter((array) ($u['mailboxes'] ?? []), 'is_string'))),
             'signatures' => $sigs,
+            'levels' => array_filter(array_map('strval', array_change_key_case((array) ($u['levels'] ?? []))), fn ($l) => in_array($l, self::LEVELS, true)),
             'held' => [
                 'mailboxes' => array_values(array_map('strval', (array) ($u['held']['mailboxes'] ?? []))),
                 'owned' => array_values(array_map('strval', (array) ($u['held']['owned'] ?? []))),

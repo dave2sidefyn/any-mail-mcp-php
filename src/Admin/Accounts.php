@@ -8,6 +8,7 @@ use AnyMailMcp\ActivityLog;
 use AnyMailMcp\MailboxStatus;
 use AnyMailMcp\NetGuard;
 use AnyMailMcp\RateLimit;
+use AnyMailMcp\Users;
 use AnyMailMcp\Crypto;
 use AnyMailMcp\I18n;
 use AnyMailMcp\Mail\Imap;
@@ -138,7 +139,7 @@ final class Accounts
         $me = $this->ui->userId();
         $this->ui->users->setOwners($email, array_merge($stored['owners'], [$me]));
         $this->ui->cfg->save();
-        $this->ui->users->setMailboxUsers($email, array_merge($this->ui->users->usersOf($email), [$me]));
+        $this->ui->users->setMailboxUsers($email, array_merge($this->ui->users->usersOf($email), [$me]), [$me => 'full']);
         $this->ui->session->flash('ok', 'The password is right – you are now an owner of ' . $email . '.');
         $this->ui->redirect('/admin/account?email=' . rawurlencode($email));
     }
@@ -165,7 +166,7 @@ final class Accounts
                 $this->persist($acc);
                 $this->ui->users->setOwners($acc['email'], $owners);
                 $this->ui->cfg->save();
-                $this->ui->users->setMailboxUsers($acc['email'], $this->postedAccess());
+                $this->ui->users->setMailboxUsers($acc['email'], $this->postedAccess(), $this->postedLevels());
                 (new MailboxStatus($this->ui->cfg, $this->crypto))->check($acc);
                 $this->ui->session->set(self::DRAFT, null);
                 $this->ui->session->flash('ok', 'Saved ' . $acc['email'] . '.');
@@ -197,11 +198,23 @@ final class Accounts
 
     // ------------------------------------------------------------------ helpers
 
-    /** @return list<string> ids of the people ticked under "Who can use this mailbox" */
+    /** @return list<string> ids of the people given access under "Who can use this mailbox" */
     private function postedAccess(): array
     {
-        $posted = is_array($_POST['access'] ?? null) ? array_map('strval', array_keys($_POST['access'])) : [];
-        return array_values(array_intersect($posted, array_keys($this->ui->users->all())));
+        return array_keys($this->postedLevels());
+    }
+
+    /** @return array<string, string> id => level ("1" from older forms means full); "" and unknown values mean no access */
+    private function postedLevels(): array
+    {
+        $out = [];
+        foreach (is_array($_POST['access'] ?? null) ? $_POST['access'] : [] as $id => $level) {
+            $level = $level === '1' ? 'full' : $level;
+            if (in_array($level, Users::LEVELS, true) && $this->ui->users->get((string) $id) !== null) {
+                $out[(string) $id] = $level;
+            }
+        }
+        return $out;
     }
 
     /** @return list<string> ids of the people ticked as owners */
@@ -352,8 +365,9 @@ final class Accounts
             'acc' => $acc, 'isNew' => $isNew, 'notice' => $notice, 'languages' => I18n::LANGUAGES,
             'hints' => $hints, 'failed' => $failed,
             'people' => array_map(fn ($u) => $u['name'] . ' (' . $u['login'] . ')', $this->ui->users->all()),
-            'access' => isset($_POST['access']) || ($this->ui->isPost() && $this->ui->post('action') === 'save') ? $this->postedAccess()
-                : ($isNew ? [$this->ui->userId()] : $this->ui->users->usersOf($acc['email'])),
+            'access' => isset($_POST['access']) || ($this->ui->isPost() && $this->ui->post('action') === 'save') ? $this->postedLevels()
+                : ($isNew ? [$this->ui->userId() => 'full'] : array_combine($ids = $this->ui->users->usersOf($acc['email']),
+                    array_map(fn ($id) => Users::levelOf($this->ui->users->get($id), $acc['email']), $ids))),
             'held' => $isNew ? [] : array_fill_keys(array_merge($this->ui->users->heldUsersOf($acc['email']), $this->ui->users->heldOwnersOf($acc['email'])), true),
             'owners' => isset($_POST['owners']) || ($this->ui->isPost() && $this->ui->post('action') === 'save') ? $this->postedOwners()
                 : ($isNew ? [$this->ui->userId()] : $acc['owners']),

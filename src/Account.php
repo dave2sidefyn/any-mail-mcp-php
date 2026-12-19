@@ -99,12 +99,36 @@ final class Account
 
     public static function requirePermission(array $a, string $permission, string $what): void
     {
+        if (($a['level'] ?? 'full') !== 'full') {
+            self::denyLevel($a, $what);
+        }
         if (empty($a['permissions'][$permission])) {
             throw new UserError(sprintf(
                 '%s is not allowed for %s. The administrator can enable the "%s" permission for this account.',
                 $what, $a['email'], $permission,
             ));
         }
+    }
+
+    /**
+     * Narrows an account to what a person may do there (Users::LEVELS): below "full" the mailbox permissions are off;
+     * "read" also forbids drafts and flags (checked in Tools). Adds "level".
+     */
+    public static function forLevel(array $a, string $level): array
+    {
+        $a['level'] = $level;
+        if ($level !== 'full') {
+            $a['permissions'] = array_fill_keys(self::PERMISSIONS, false);
+        }
+        return $a;
+    }
+
+    public static function denyLevel(array $a, string $what): never
+    {
+        throw new UserError(sprintf(
+            '%s is not possible: your access to %s is "%s". An owner of the mailbox can give you more.',
+            $what, $a['email'], ['read' => 'read only', 'drafts' => 'read and drafts'][$a['level'] ?? 'read'] ?? (string) $a['level'],
+        ));
     }
 
     private static function str(mixed $v): ?string

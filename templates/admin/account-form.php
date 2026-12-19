@@ -1,7 +1,7 @@
 <?php
 /**
  * @var array $acc normalized account @var bool $isNew @var list<array{0: string, 1: string}> $notice
- * @var array<string, string> $people id => label @var list<string> $access @var list<string> $owners @var array<string, true> $held paused after a password reset @var list<array> $activity @var list<string> $languages @var string $action @var bool $sameSmtpPassword @var list<array> $hints @var bool $failed
+ * @var array<string, string> $people id => label @var array<string, string> $access id => level @var list<string> $owners @var array<string, true> $held paused after a password reset @var list<array> $activity @var list<string> $languages @var string $action @var bool $sameSmtpPassword @var list<array> $hints @var bool $failed
  * @var AnyMailMcp\Admin\Ui $ui @var Closure $e @var Closure $view
  */
 $labels = ['en' => 'English', 'de' => 'Deutsch'];
@@ -92,7 +92,8 @@ IMAP is for reading, SMTP for sending.</p>
 
   <fieldset>
     <legend>Who can use this mailbox</legend>
-    <p class="muted"><b>Uses</b>: sees this mailbox in their Claude or ChatGPT.
+    <p class="muted"><b>Uses</b>: sees this mailbox in their Claude or ChatGPT – <b>read only</b> (nothing changes in the mailbox),
+      <b>read and drafts</b> (also drafts and flags, never sends) or <b>full</b> (everything the permissions above allow).
       <b>Owner</b>: changes these settings, decides who may use it and sees all its activity and approvals.
       Admins of this site see neither the content nor the settings of a mailbox they do not own.</p>
     <table class="access">
@@ -100,7 +101,8 @@ IMAP is for reading, SMTP for sending.</p>
       <?php foreach ($people as $id => $label): ?>
       <tr><td><?= $e($label) ?><?php if (isset($held[$id])): ?><br><span class="muted small">Paused: their password was reset with a link from an admin.
         Tick again once you know it was really them.</span><?php endif ?></td>
-        <td><input type="checkbox" name="access[<?= $e($id) ?>]" value="1" aria-label="<?= $e($label) ?> uses it"<?= in_array($id, $access, true) ? ' checked' : '' ?>></td>
+        <td><select name="access[<?= $e($id) ?>]" aria-label="What <?= $e($label) ?> may do"><?php foreach (['' => '–', 'read' => 'Read only', 'drafts' => 'Read and drafts', 'full' => 'Full'] as $v => $t): ?>
+          <option value="<?= $v ?>"<?= ($access[$id] ?? '') === $v ? ' selected' : '' ?>><?= $t ?></option><?php endforeach ?></select></td>
         <td><input type="checkbox" name="owners[<?= $e($id) ?>]" value="1" aria-label="<?= $e($label) ?> owns it"<?= in_array($id, $owners, true) ? ' checked' : '' ?>></td></tr>
       <?php endforeach ?>
     </table>

@@ -85,7 +85,7 @@ final class AdminFlowTest extends TestCase
         $this->assertStringNotContainsString('enc:v1', $html, 'passwords never go back to the browser');
 
         // The new mailbox is pre-ticked for the admin who adds it: they use and own it.
-        $this->assertSame(1, preg_match('~name="access\[([a-z0-9]+)\]" value="1" aria-label="[^"]*" checked~', $html, $m), 'admin pre-selected');
+        $this->assertSame(1, preg_match('~name="access\[([a-z0-9]+)\]"[^>]*>(?:\s*<option value="[a-z]*">[^<]*</option>)*\s*<option value="full" selected~', $html, $m), 'admin pre-selected');
         $me = $m[1];
         $this->assertMatchesRegularExpression('~name="owners\[' . $me . '\]" value="1" aria-label="[^"]*" checked~', $html, 'admin owns what they add');
         $form = fn (int $smtpPort) => ['csrf' => $csrf, 'action' => 'save', 'name' => 'Alice', 'language' => 'de', 'access' => [$me => '1'], 'owners' => [$me => '1'],
