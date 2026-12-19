@@ -68,8 +68,8 @@ $q = fn (string $email) => rawurlencode($email);
     <div class="mb-meta muted">
       <?php if ($own): ?>Used by: <?= $e(implode(', ', $usedBy[$email] ?? []) ?: 'nobody yet') ?><br><?php endif ?>
       <?php if (!$uses): ?>You own it but don't use it in Claude yet.<br><?php endif ?>
-      May: <?= $e($perm($a)) ?><br>
-      <?php if ($uses && ($levels[$email] ?? 'full') !== 'full'): ?>Your access: <b><?= $levels[$email] === 'read' ? 'read only' : 'read and drafts' ?></b><br><?php endif ?>
+      <?php if ($uses && ($levels[$email] ?? 'full') !== 'full'): ?>Your access: <b><?= $levels[$email] === 'read' ? 'read only' : 'read and drafts' ?></b><br>
+      <?php else: ?>May: <?= $e($perm($a)) ?><br><?php endif ?>
       Last used by AI: <?= $e($ago($lastUse[$email] ?? null)) ?><br>
       Signature: <?= $uses && isset($personal[$email]) ? 'your personal one' : ($a['signature']['text'] !== null || $a['signature']['html'] !== null || $a['signature']['variants'] !== [] ? 'mailbox signature' : 'none') ?>
     </div>

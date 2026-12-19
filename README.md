@@ -10,7 +10,7 @@ Gmail and Outlook have ready-made AI connectors; self-hosted mailboxes don't. an
 
 <p align="center"><img src="assets/how-it-works.svg" alt="Claude or ChatGPT talks to any-mail-mcp on your web space, which reads and writes mail in your mailboxes over IMAP and SMTP." width="720"></p>
 
-<p align="center"><img src="docs/screenshots/overview.png" alt="Admin overview: mailboxes with unread counts, who may use them, the connector URL" width="760"></p>
+<p align="center"><img src="docs/screenshots/overview.png" alt="Overview: your mailboxes with unread counts and who may use them, other mailboxes on the site (owners only, no content), the connector URL" width="760"></p>
 
 ## What it does
 

@@ -169,7 +169,8 @@ final class Admin
         $usedBy = [];
         foreach ($users as $u) {
             foreach ($u['mailboxes'] as $mb) {
-                $usedBy[$mb][] = $u['name'];
+                $level = Users::levelOf($u, $mb);
+                $usedBy[$mb][] = $u['name'] . ($level === 'full' ? '' : ' (' . ($level === 'read' ? 'read only' : 'drafts') . ')');
             }
         }
         $mine = $ui->userId();
