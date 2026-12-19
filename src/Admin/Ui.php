@@ -55,6 +55,28 @@ final class Ui
         return array_filter($this->cfg->accounts(), fn ($a) => in_array($a['email'], $mine, true) || $this->isOwner($a['email']));
     }
 
+    /**
+     * Why the signed-in person cannot add a mailbox now, or null. Admins always may; others when the installation allows
+     * it (People → settings) and they own fewer than the limit.
+     */
+    public function addMailboxProblem(): ?string
+    {
+        if ($this->isAdmin()) {
+            return null;
+        }
+        if ($this->cfg->get('allow_user_mailboxes') !== true) {
+            return 'Only admins can add mailboxes on this site. Ask an admin – or the owner of a mailbox to give you access.';
+        }
+        $max = $this->maxMailboxesPerUser();
+        return count($this->ownedAccounts()) >= $max
+            ? 'You own ' . $max . ' mailboxes, the most this site allows per person. Ask an admin to raise the limit.' : null;
+    }
+
+    public function maxMailboxesPerUser(): int
+    {
+        return max(1, min(100, (int) ($this->cfg->get('max_mailboxes_per_user') ?? 5)));
+    }
+
     /** Mailboxes the signed-in person owns: they change its settings and see everyone's activity and approvals in it. */
     public function ownedAccounts(): array
     {

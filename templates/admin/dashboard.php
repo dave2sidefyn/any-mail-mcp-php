@@ -1,5 +1,5 @@
 <?php /** @var string $mcpUrl @var array<string, array> $accounts used or owned @var array<string, array> $others (admins: everything else)
- *  @var list<string> $owned @var array $held the viewer's paused access @var array<string, list<string>> $heldOwners @var array<string, string> $names id => name @var list<string> $mine @var array<string, array> $personal @var array<string, list<string>> $usedBy
+ *  @var list<string> $owned @var bool $canAdd @var array $held the viewer's paused access @var array<string, list<string>> $heldOwners @var array<string, string> $names id => name @var list<string> $mine @var array<string, array> $personal @var array<string, list<string>> $usedBy
  *  @var int $people @var array<string, array> $status @var array<string, int> $lastUse @var bool $connected @var AnyMailMcp\Admin\Ui $ui @var Closure $e @var Closure $view */
 $admin = $ui->isAdmin();
 $ago = function (?int $t): string {
@@ -17,7 +17,7 @@ $q = fn (string $email) => rawurlencode($email);
 <?php if ($held['mailboxes'] !== [] || $held['owned'] !== []): ?>
   <div class="alert warn"><b>Your access to <?= $e(implode(', ', array_unique(array_merge($held['mailboxes'], $held['owned'])))) ?> is paused.</b>
     Your password was reset with a link from an admin, so for safety the owners of each mailbox give access back – ask them.
-    If you know a mailbox password, you can also add the mailbox again under <i>Add mailbox</i> (admins) to get access back right away.</div>
+    If you know a mailbox password<?= $canAdd ? '' : ' and may add mailboxes' ?>, add the mailbox again under <i>Add mailbox</i> to get access back right away.</div>
 <?php endif ?>
 <?php if (!empty($otherAddress)): ?>
   <form method="post" class="alert warn"><?= $ui->csrf() ?>This site is set up for <b><?= $e($ui->base) ?></b>, but you opened it as <b><?= $e($otherAddress) ?></b>.
@@ -37,6 +37,7 @@ $q = fn (string $email) => rawurlencode($email);
   <div class="row"><a class="button" href="<?= $e($ui->url('/admin/account')) ?>">Add mailbox</a></div>
 <?php elseif ($mine === [] && !$admin): ?>
   <div class="info">You don't have access to a mailbox yet. Ask the owner of a mailbox (or your administrator) to give you access – then connect Claude or ChatGPT here.</div>
+  <?php if ($canAdd): ?><div class="row"><a class="button" href="<?= $e($ui->url('/admin/account')) ?>">Add your own mailbox</a></div><?php endif ?>
 <?php elseif (!$connected && $mine !== []): ?>
   <?php if ($admin): ?><?= $view('partials/steps', ['current' => 3]) ?><?php endif ?>
   <h2><?= $admin ? 'Last step: connect' : 'Connect' ?> Claude or ChatGPT</h2>
@@ -78,7 +79,7 @@ $q = fn (string $email) => rawurlencode($email);
     </div>
   </div>
 <?php endforeach ?>
-  <?php if ($admin): ?><a class="mailbox add" href="<?= $e($ui->url('/admin/account')) ?>"><span>+</span>Add another mailbox</a><?php endif ?>
+  <?php if ($canAdd): ?><a class="mailbox add" href="<?= $e($ui->url('/admin/account')) ?>"><span>+</span>Add another mailbox</a><?php endif ?>
 </div>
 <?php endif ?>
 

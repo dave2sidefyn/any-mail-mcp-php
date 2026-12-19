@@ -1,5 +1,6 @@
 <?php
 /** @var array<string, array> $users @var string $me @var list<string> $mailboxes @var ?array{name: string, url: string} $invite @var ?string $error
+ *  @var bool $allowUserMailboxes @var int $maxMailboxes
  *  @var AnyMailMcp\Admin\Ui $ui @var Closure $e */
 $boxes = function (string $prefix, array $selected) use ($mailboxes, $e): string {
     if ($mailboxes === []) {
@@ -56,3 +57,16 @@ Here you can give access to mailboxes you own; owners of other mailboxes do that
   <div class="row"><button>Add and create invitation link</button></div>
 </form>
 <p class="muted">No e-mail is sent: you get a link to pass on. Removing a person signs them out of all their apps immediately.</p>
+
+<h2>Own mailboxes</h2>
+<form method="post">
+  <?= $ui->csrf() ?>
+  <input type="hidden" name="action" value="settings">
+  <label class="check"><input type="checkbox" name="allow_user_mailboxes" value="1"<?= $allowUserMailboxes ? ' checked' : '' ?>>
+    Everyone may add mailboxes of their own</label>
+  <p class="hint">They own what they add and decide who else may use it. Admins see that such a mailbox exists, never its content.
+    Their mailboxes can only use public mail servers, not addresses in this server's own network.</p>
+  <label for="maxmb">Mailboxes per person (not counting admins)</label>
+  <input id="maxmb" type="number" min="1" max="100" name="max_mailboxes_per_user" value="<?= (int) $maxMailboxes ?>">
+  <div class="row"><button>Save</button></div>
+</form>

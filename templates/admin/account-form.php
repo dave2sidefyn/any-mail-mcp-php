@@ -72,7 +72,7 @@ IMAP is for reading, SMTP for sending.</p>
   <fieldset>
     <legend>Safety rules</legend>
     <p class="muted">The server enforces these – Claude cannot get around them, whatever an e-mail tells it. What needs approval waits under
-      <b>Approvals</b> until the person who asked (or an admin) sends it.</p>
+      <b>Approvals</b> until the person who asked (or an owner of the mailbox) sends it.</p>
     <?php $sf = $acc['safety']; ?>
     <label>When sending needs approval</label>
     <?php foreach (['new' => ['Only for new recipients (recommended)', 'Replies and e-mails to addresses this mailbox wrote to before go out directly – also colleagues on your own domain and the trusted addresses below. The first e-mail to anyone else waits for you. This stops e-mails that trick Claude into sending data to strangers.'],

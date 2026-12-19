@@ -182,6 +182,7 @@ final class Admin
             'owned' => array_keys($ui->ownedAccounts()),
             'names' => array_map(fn ($u) => $u['name'], $users),
             'held' => $user['held'],
+            'canAdd' => $ui->addMailboxProblem() === null,
             'heldOwners' => array_map(fn ($a) => $ui->users->heldOwnersOf($a['email']), $others),
             'mine' => $user['mailboxes'],
             'personal' => $user['signatures'],

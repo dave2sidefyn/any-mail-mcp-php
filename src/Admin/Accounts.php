@@ -6,6 +6,8 @@ namespace AnyMailMcp\Admin;
 use AnyMailMcp\Account;
 use AnyMailMcp\ActivityLog;
 use AnyMailMcp\MailboxStatus;
+use AnyMailMcp\NetGuard;
+use AnyMailMcp\RateLimit;
 use AnyMailMcp\Crypto;
 use AnyMailMcp\I18n;
 use AnyMailMcp\Mail\Imap;
@@ -16,7 +18,8 @@ use Throwable;
 
 /**
  * Add, edit, test and remove mailboxes. Only the owners of a mailbox open its settings – being admin is not enough.
- * Admins add mailboxes (and own what they add). Whoever adds an address that exists already and proves its password
+ * Admins add mailboxes, and everyone else too when the installation allows it (see Ui::addMailboxProblem); whoever adds
+ * one owns it. Mailboxes saved by someone who is not an admin may only use public servers (Account public_only). Whoever adds an address that exists already and proves its password
  * becomes a co-owner; an admin may remove a mailbox nobody owns any more.
  *
  * Adding is two steps: address + password → autodetected settings to review → "Test and save".
@@ -26,6 +29,9 @@ use Throwable;
 final class Accounts
 {
     private const DRAFT = 'account_draft';
+    /** Adding attempts (autodetection, password checks of existing mailboxes) per person who is not an admin. */
+    private const ADD_ATTEMPTS = 10;
+    private const ADD_WINDOW = 3600;
 
     private readonly Crypto $crypto;
 
@@ -38,7 +44,9 @@ final class Accounts
     {
         $action = $this->ui->isPost() ? $this->ui->post('action') : '';
         if (!isset($_GET['email'])) {
-            $this->ui->requireAdmin();
+            if (($problem = $this->ui->addMailboxProblem()) !== null) {
+                $this->ui->message('Add mailbox', $problem, 403);
+            }
             match ($action) {
                 'detect' => $this->detect(),
                 'save' => $this->save(null),
@@ -84,10 +92,13 @@ final class Accounts
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
             $this->start('Please enter the e-mail address and its password.');
         }
+        if (!$this->ui->isAdmin() && !(new RateLimit($this->ui->cfg->dataDir))->hit('add:' . $this->ui->userId(), self::ADD_ATTEMPTS, self::ADD_WINDOW)) {
+            $this->start('Too many attempts. Please try again in an hour.');
+        }
         if (($existing = $this->ui->cfg->accounts()[$email] ?? null) !== null) {
             $this->claim($existing, $password);
         }
-        $found = (new Autodetect())->detect($email);
+        $found = (new Autodetect(!$this->ui->isAdmin()))->detect($email);
         $secret = $this->crypto->encrypt($password);
         $acc = Account::normalize([
             'email' => $email, 'name' => trim($this->ui->post('name')), 'language' => $this->ui->post('language'),
@@ -140,6 +151,9 @@ final class Accounts
             $this->start('The form expired. Please start again.');
         }
         $acc = $this->fromPost($base);
+        // Whoever last changed the servers vouches for them; saving only sharing or permissions keeps that.
+        $acc['public_only'] = $this->ui->isAdmin() ? false
+            : ($stored !== null && !$this->serverChanged($acc, $stored, 'imap') && !$this->serverChanged($acc, $stored, 'smtp') ? $stored['public_only'] : true);
         $owners = $this->postedOwners();
         $notice = array_map(fn ($m) => ['err', $m], array_merge($this->validate($acc), $this->serverChangeProblems($acc, $stored),
             $owners === [] ? ['A mailbox needs at least one owner.'] : []));
@@ -211,15 +225,21 @@ final class Accounts
         $storedSecrets = [$stored['imap']['password'], $stored['smtp']['password']];
         $out = [];
         foreach (['imap' => 'IMAP', 'smtp' => 'SMTP'] as $k => $label) {
-            $changed = false;
-            foreach (['host', 'port', 'encryption', 'validate_cert'] as $f) {
-                $changed = $changed || $acc[$k][$f] !== $stored[$k][$f];
-            }
-            if ($changed && in_array($acc[$k]['password'], $storedSecrets, true)) {
+            if ($this->serverChanged($acc, $stored, $k) && in_array($acc[$k]['password'], $storedSecrets, true)) {
                 $out[] = 'You changed the ' . $label . ' server settings: please enter the ' . $label . ' password again.';
             }
         }
         return $out;
+    }
+
+    private function serverChanged(array $acc, array $stored, string $k): bool
+    {
+        foreach (['host', 'port', 'encryption', 'validate_cert'] as $f) {
+            if ($acc[$k][$f] !== $stored[$k][$f]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The account the posted form edits: the session draft (same address) or the stored account. */
@@ -269,6 +289,8 @@ final class Accounts
         foreach (['imap' => 'IMAP', 'smtp' => 'SMTP'] as $k => $label) {
             if (!Autodetect::validHost($a[$k]['host']) && !filter_var($a[$k]['host'], FILTER_VALIDATE_IP)) {
                 $e[] = $label . ' server name is missing or invalid.';
+            } elseif ($a['public_only'] && ($problem = NetGuard::hostProblem($a[$k]['host'])) !== null) {
+                $e[] = $label . ': ' . $problem;
             }
             if ($a[$k]['port'] < 1 || $a[$k]['port'] > 65535) {
                 $e[] = $label . ' port is invalid.';
@@ -283,7 +305,11 @@ final class Accounts
     /** @return array{0: bool, 1: list<array{0: string, 1: string}>} overall result and messages */
     private function connectionTest(array $acc): array
     {
-        $acc = Account::withSecrets($acc, $this->crypto);
+        try {
+            $acc = Account::withSecrets($acc, $this->crypto);
+        } catch (Throwable $e) {
+            return [false, [['err', $e->getMessage()]]];
+        }
         $lines = [];
         try {
             $im = new Imap($acc);
@@ -307,7 +333,7 @@ final class Accounts
     {
         $all = $this->ui->cfg->get('accounts', []);
         $raw = is_array($all[$acc['email']] ?? null) ? $all[$acc['email']] : [];
-        foreach (['name', 'language', 'imap', 'smtp', 'permissions', 'safety'] as $k) {
+        foreach (['name', 'language', 'imap', 'smtp', 'permissions', 'safety', 'public_only'] as $k) {
             $raw[$k] = $acc[$k];
         }
         $all[$acc['email']] = $raw;

@@ -18,6 +18,8 @@ namespace AnyMailMcp;
  *   owners       list of person ids (see Users) who manage the mailbox: settings, password, who may use it, signature,
  *                its whole activity and approvals. Admins of the installation are not owners by role – they see that
  *                a mailbox exists, never what is in it. Missing in configs from before 1.1 (see Users::migrateOwners).
+ *   public_only  true when its server settings were last saved by someone who is not an admin: then the IMAP and
+ *                SMTP hosts must resolve to public addresses before every connection (see NetGuard)
  */
 final class Account
 {
@@ -40,6 +42,7 @@ final class Account
         return [
             'email' => $email,
             'name' => (string) ($a['name'] ?? ''),
+            'public_only' => (bool) ($a['public_only'] ?? false),
             'owners' => array_values(array_unique(array_map('strval', array_filter((array) ($a['owners'] ?? []), 'is_scalar')))),
             'language' => in_array($a['language'] ?? 'en', I18n::LANGUAGES, true) ? $a['language'] : 'en',
             'imap' => $server((array) ($a['imap'] ?? []), 993, 'ssl'),
@@ -75,9 +78,19 @@ final class Account
         ];
     }
 
-    /** Copy of the account with decrypted server passwords, for connecting. */
+    /**
+     * Copy of the account with decrypted server passwords, for connecting. Every connection goes through here,
+     * so this is also where a mailbox set up by someone who is not an admin is kept off private networks.
+     */
     public static function withSecrets(array $a, Crypto $crypto): array
     {
+        if ($a['public_only'] ?? false) {
+            foreach (['imap' => 'IMAP', 'smtp' => 'SMTP'] as $k => $label) {
+                if (($problem = NetGuard::hostProblem($a[$k]['host'])) !== null) {
+                    throw new UserError($label . ': ' . $problem);
+                }
+            }
+        }
         foreach (['imap', 'smtp'] as $k) {
             $a[$k]['password'] = $crypto->decrypt($a[$k]['password']);
         }
