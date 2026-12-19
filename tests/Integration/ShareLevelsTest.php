@@ -68,7 +68,7 @@ final class ShareLevelsTest extends TestCase
         $acc = $this->tools('fred')->call('list_accounts', [])['accounts'][0];
         $this->assertSame(['full', true, false], [$acc['access'], $acc['can_send'], $acc['can_delete']]);
         $uid = $this->tools('fred')->call('save_draft', $draft)['uid'];
-        $this->denied('fred', 'delete_messages', ['account' => self::A, 'folder' => 'Drafts', 'uid' => $uid], 'administrator can enable');
+        $this->denied('fred', 'delete_messages', ['account' => self::A, 'folder' => 'Drafts', 'uid' => $uid], 'owner of the mailbox can enable');
 
         // Drafts: drafts and flags, never send, move or manage folders.
         $acc = $this->tools('dora')->call('list_accounts', [])['accounts'][0];

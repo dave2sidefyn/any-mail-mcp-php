@@ -104,7 +104,7 @@ final class Account
         }
         if (empty($a['permissions'][$permission])) {
             throw new UserError(sprintf(
-                '%s is not allowed for %s. The administrator can enable the "%s" permission for this account.',
+                '%s is not allowed for %s. An owner of the mailbox can enable the "%s" permission.',
                 $what, $a['email'], $permission,
             ));
         }

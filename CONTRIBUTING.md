@@ -5,7 +5,7 @@ Thanks for helping! Bug reports, ideas and pull requests are welcome.
 ## Principles
 
 - **Runs on plain web hosting.** PHP 8.2+, no Node, no Docker, no extra services, no PHP extensions beyond the ones in the README. Upload a ZIP, done.
-- **Safe by default.** Anything that writes, sends or deletes is off unless an admin switches it on. New features that let the AI act need a permission, show up in the activity log, and respect approvals.
+- **Safe by default.** Anything that writes, sends or deletes is off unless an owner of the mailbox switches it on. New features that let the AI act need a permission, show up in the activity log, and respect approvals.
 - **No telemetry.** The installation only contacts the configured mail servers, the autoconfig lookups during setup, and – once a day while an admin uses the admin area, switchable off – the public GitHub API for the latest release number. Nothing about the installation is ever sent.
 - **Plain language** in the admin area: written for the person who manages the mailboxes, not for developers.
 

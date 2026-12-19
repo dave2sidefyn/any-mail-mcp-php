@@ -100,7 +100,7 @@ IMAP is for reading, SMTP for sending.</p>
       <tr><th>Person</th><th>Uses</th><th>Owner</th></tr>
       <?php foreach ($people as $id => $label): ?>
       <tr><td><?= $e($label) ?><?php if (isset($held[$id])): ?><br><span class="muted small">Paused: their password was reset with a link from an admin.
-        Tick again once you know it was really them.</span><?php endif ?></td>
+        Give access again once you know it was really them.</span><?php endif ?></td>
         <td><select name="access[<?= $e($id) ?>]" aria-label="What <?= $e($label) ?> may do"><?php foreach (['' => '–', 'read' => 'Read only', 'drafts' => 'Read and drafts', 'full' => 'Full'] as $v => $t): ?>
           <option value="<?= $v ?>"<?= ($access[$id] ?? '') === $v ? ' selected' : '' ?>><?= $t ?></option><?php endforeach ?></select></td>
         <td><input type="checkbox" name="owners[<?= $e($id) ?>]" value="1" aria-label="<?= $e($label) ?> owns it"<?= in_array($id, $owners, true) ? ' checked' : '' ?>></td></tr>

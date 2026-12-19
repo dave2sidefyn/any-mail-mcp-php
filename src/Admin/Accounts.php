@@ -20,8 +20,9 @@ use Throwable;
 /**
  * Add, edit, test and remove mailboxes. Only the owners of a mailbox open its settings – being admin is not enough.
  * Admins add mailboxes, and everyone else too when the installation allows it (see Ui::addMailboxProblem); whoever adds
- * one owns it. Mailboxes saved by someone who is not an admin may only use public servers (Account public_only). Whoever adds an address that exists already and proves its password
- * becomes a co-owner; an admin may remove a mailbox nobody owns any more.
+ * one owns it. Mailboxes saved by someone who is not an admin may only use public servers (Account public_only).
+ * Whoever adds an address that exists already and proves its password becomes a co-owner; an admin may remove
+ * a mailbox nobody owns any more.
  *
  * Adding is two steps: address + password → autodetected settings to review → "Test and save".
  * The form in progress (with the password, encrypted) is kept in the admin session, never in

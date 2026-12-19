@@ -14,7 +14,7 @@ use AnyMailMcp\Users;
 
 /**
  * Router for the setup wizard (/setup), invitations (/invite) and the signed-in area (/admin...).
- * Everyone signs in here; admins additionally manage mailboxes and people. Plain HTML forms, no JavaScript.
+ * Everyone signs in here; owners manage their mailboxes, admins also people and the site. Plain HTML forms, no JavaScript.
  */
 final class Admin
 {
