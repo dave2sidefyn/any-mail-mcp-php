@@ -6,13 +6,13 @@ namespace AnyMailMcp;
 use RuntimeException;
 
 /**
- * Encrypts stored mail passwords with libsodium (XSalsa20-Poly1305). The key lives in its own
- * file (data/secret.key.php), so a leaked config.php or backup of it alone does not reveal
- * passwords. Values look like "enc:v1:<base64>". Without ext-sodium values stay plain text.
+ * Encrypts stored mail passwords – and the stores with personal data (see FileStore) – with libsodium
+ * (XSalsa20-Poly1305). The key lives in its own file (data/secret.key.php), so a leaked config.php,
+ * data file or backup of them alone reveals nothing. Values look like "enc:v1:<base64>". Without ext-sodium values stay plain text.
  */
 final class Crypto
 {
-    private const PREFIX = 'enc:v1:';
+    public const PREFIX = 'enc:v1:';
 
     public function __construct(private readonly string $dataDir)
     {

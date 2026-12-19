@@ -8,12 +8,15 @@ use RuntimeException;
 /**
  * Small JSON key/value store in one file, guarded by "<?php exit; ?>" so the file reveals nothing
  * when requested over HTTP. Every access is an exclusive, locked read-modify-write transaction.
+ *
+ * With a Crypto the JSON is stored encrypted (stores that hold personal data: approvals, activity, known recipients).
+ * Files written before that are still read and come back encrypted on their next write.
  */
 final class FileStore
 {
     private const GUARD = "<?php exit; ?>\n";
 
-    public function __construct(private readonly string $file)
+    public function __construct(private readonly string $file, private readonly ?Crypto $crypto = null)
     {
     }
 
@@ -41,9 +44,14 @@ final class FileStore
             if (str_starts_with((string) $raw, self::GUARD)) {
                 $raw = substr($raw, strlen(self::GUARD));
             }
-            $data = trim((string) $raw) === '' ? [] : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+            $raw = trim((string) $raw);
+            if ($this->crypto !== null && str_starts_with($raw, Crypto::PREFIX)) {
+                $raw = $this->crypto->decrypt($raw);
+            }
+            $data = $raw === '' ? [] : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
             $result = $fn($data);
-            $out = self::GUARD . json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            $out = self::GUARD . ($this->crypto !== null ? $this->crypto->encrypt($json) : $json);
             rewind($h);
             if (!ftruncate($h, 0) || fwrite($h, $out) !== strlen($out) || !fflush($h)) {
                 throw new RuntimeException('Storage write failed');

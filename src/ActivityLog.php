@@ -24,7 +24,7 @@ final class ActivityLog
 
     public function __construct(private readonly string $dataDir)
     {
-        $this->store = new FileStore($dataDir . '/activity.php');
+        $this->store = new FileStore($dataDir . '/activity.php', new Crypto($dataDir));
     }
 
     /** Logs one tool call and counts it for the statistics (see Stats). */

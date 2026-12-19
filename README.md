@@ -73,14 +73,15 @@ With shell access an installation can also be configured from the command line: 
 
 ## Security
 
+**Your data stays on your server.** E-mails are not stored – any-mail-mcp passes them between your mail server and the AI. What it does keep is encrypted with libsodium, with the key in its own file: mail passwords, e-mails waiting for approval (until they are sent or discarded, 7 days at most), the activity log (subjects and recipients, 90 days) and the addresses each mailbox wrote to. A leaked data file, or a backup without the key file, reveals none of it. As with any self-hosted software, whoever administers the server – you or your hosting provider, who also runs your mailboxes – has technical access.
+
 - Apps connect with OAuth 2.1 (PKCE S256, rotating refresh tokens); only Claude, ChatGPT and localhost may register. Tokens are stored hashed.
 - Each person signs in with their own login; Claude only ever sees that person's mailboxes. Removing a person or changing a password signs out all their apps.
 - Mailboxes have owners. Only they open a mailbox's settings, give access, and see its activity log, statistics and held-back e-mails; being admin of the installation is not enough.
 - A changed IMAP/SMTP server needs the mailbox password typed again, so a stored password cannot be redirected to another server.
 - A password reset link comes from an admin, so using one pauses that person's mailboxes (and their activity and approvals) until an owner gives access back – an admin cannot get in by resetting someone's password.
 - When people who are not admins may add mailboxes (off by default, *People → Own mailboxes*), their mail servers and autoconfig lookups must resolve to public addresses, so nobody can probe the server's own network. Adding is limited per person (number of mailboxes, 10 attempts per hour), and so are look-ups of people when sharing.
-- The separation between people is enforced by the app, not by encryption: whoever runs the server itself can still read the stored data.
-- Mail passwords are encrypted with libsodium; the key sits in its own file. Login passwords use `password_hash`.
+- Login passwords use `password_hash`.
 - Failed sign-ins are limited per address (5 / 15 min) and per login (20 / 15 min) – no global lock anyone could trigger.
 - Admin pages: CSRF tokens, HttpOnly + SameSite=Strict cookies (signed out after 8 h idle, 7 days at most), no JavaScript, strict CSP, HSTS, no framing.
 - The data folder moves outside the web root by itself (`<app>-data` next to the app) whenever the hosting allows it; otherwise it stays protected by `.htaccess` and PHP guards, and admins see a hint.
