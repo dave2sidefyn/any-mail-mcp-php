@@ -106,6 +106,9 @@ final class OwnershipFlowTest extends TestCase
         $this->assertStringNotContainsString('Secret salary talk', $html);
         [, , $html] = $this->http('GET', '/admin/approvals');
         $this->assertStringNotContainsString('board minutes', $html);
+        [, , $html] = $this->http('GET', '/admin/stats');
+        $this->assertStringContainsString('Plus <b>1</b> action in mailboxes you don\'t own', $html, 'admins get only a total');
+        $this->assertStringNotContainsString('bob@example.test', $html);
 
         // She cannot give herself access under People either.
         $this->http('POST', '/admin/users', ['csrf' => $csrf, 'action' => 'update', 'id' => $carla, 'role' => 'admin',

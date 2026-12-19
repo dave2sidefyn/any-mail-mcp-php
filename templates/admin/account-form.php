@@ -1,7 +1,7 @@
 <?php
 /**
  * @var array $acc normalized account @var bool $isNew @var list<array{0: string, 1: string}> $notice
- * @var array<string, string> $people id => label @var array<string, string> $access id => level @var list<string> $owners @var array<string, true> $held paused after a password reset @var list<array> $activity @var list<string> $languages @var string $action @var bool $sameSmtpPassword @var list<array> $hints @var bool $failed
+ * @var array<string, string> $people id => label @var array<string, string> $access id => level @var list<string> $owners @var array<string, true> $held paused after a password reset @var bool $byAddress share by typing a login (people who are not admins) @var list<array> $activity @var list<string> $languages @var string $action @var bool $sameSmtpPassword @var list<array> $hints @var bool $failed
  * @var AnyMailMcp\Admin\Ui $ui @var Closure $e @var Closure $view
  */
 $labels = ['en' => 'English', 'de' => 'Deutsch'];
@@ -105,7 +105,15 @@ IMAP is for reading, SMTP for sending.</p>
           <option value="<?= $v ?>"<?= ($access[$id] ?? '') === $v ? ' selected' : '' ?>><?= $t ?></option><?php endforeach ?></select></td>
         <td><input type="checkbox" name="owners[<?= $e($id) ?>]" value="1" aria-label="<?= $e($label) ?> owns it"<?= in_array($id, $owners, true) ? ' checked' : '' ?>></td></tr>
       <?php endforeach ?>
+      <?php if ($byAddress): ?>
+      <tr><td><label for="share_login">Share with someone else – their login e-mail</label>
+          <input id="share_login" type="email" name="share_login" placeholder="colleague@your-domain.com"></td>
+        <td><select name="share_level" aria-label="What they may do"><?php foreach (['read' => 'Read only', 'drafts' => 'Read and drafts', 'full' => 'Full'] as $v => $t): ?>
+          <option value="<?= $v ?>"<?= $v === 'read' ? ' selected' : '' ?>><?= $t ?></option><?php endforeach ?></select></td>
+        <td><input type="checkbox" name="share_owner" value="1" aria-label="They own it too"></td></tr>
+      <?php endif ?>
     </table>
+    <?php if ($byAddress): ?><p class="hint">Only people who already have a login on this site. An admin invites new people.</p><?php endif ?>
   </fieldset>
 
   <label class="check"><input type="checkbox" name="save_anyway" value="1"> Save anyway if the connection test fails</label>

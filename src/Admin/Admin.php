@@ -224,14 +224,18 @@ final class Admin
     {
         $days = in_array((int) ($_GET['days'] ?? 30), [7, 30, 90, 365], true) ? (int) ($_GET['days'] ?? 30) : 30;
         $all = $ui->users->all();
-        $person = $ui->isAdmin()
-            ? (isset($_GET['person']) && isset($all[(string) $_GET['person']]) ? (string) $_GET['person'] : null)
-            : $ui->userId();
-        $s = (new \AnyMailMcp\Stats($ui->cfg->dataDir))->summary($days, $person);
+        // Same rule as the activity log: details for your own use and for mailboxes you own. Admins get the rest as one number.
+        $owner = $ui->ownedAccounts() !== [];
+        $person = $owner && isset($_GET['person']) && isset($all[(string) $_GET['person']]) ? (string) $_GET['person'] : null;
+        $s = (new \AnyMailMcp\Stats($ui->cfg->dataDir))->summary($days, $person,
+            fn (?string $user, ?string $account) => $ui->canSee(['user' => $user, 'account' => $account]));
+        if (!$ui->isAdmin()) {
+            $s['hidden'] = 0;
+        }
         $ui->page('Statistics', 'stats', [
-            's' => $s, 'days' => $days, 'person' => $person,
+            's' => $s, 'days' => $days, 'person' => $person, 'owner' => $owner,
             'names' => array_map(fn ($u) => $u['name'], $all) + $s['names'],
-            'people' => $ui->isAdmin() && count($all) > 1 ? array_map(fn ($u) => $u['name'], $all) : [],
+            'people' => $owner && count($all) > 1 ? array_map(fn ($u) => $u['name'], $all) : [],
             'peopleTotal' => count($all), 'mailboxesTotal' => count($ui->visibleAccounts()),
         ]);
     }

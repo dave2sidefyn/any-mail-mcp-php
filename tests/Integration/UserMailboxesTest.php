@@ -59,6 +59,7 @@ final class UserMailboxesTest extends TestCase
         [, , $html] = $this->http('POST', '/admin/users', ['csrf' => $adminCsrf, 'action' => 'create', 'name' => 'Ben',
             'login' => 'ben@example.test', 'role' => 'user']);
         preg_match('~/invite\?t=([a-f0-9]{48})~', $html, $m);
+        $this->http('POST', '/admin/users', ['csrf' => $adminCsrf, 'action' => 'create', 'name' => 'Zoe', 'login' => 'zoe@example.test', 'role' => 'user']);
         $admin = $this->server->cookies;
         $this->server->cookies = [];
         $this->http('POST', '/invite?t=' . $m[1], ['password' => self::BEN_PASSWORD, 'password2' => self::BEN_PASSWORD]);
@@ -117,6 +118,18 @@ final class UserMailboxesTest extends TestCase
         $this->assertSame('drafts', \AnyMailMcp\Users::levelOf($this->cfg()->get('users')[$benId] + ['levels' => []], 'bob@example.test'));
         [, , $html] = $this->http('GET', '/admin');
         $this->assertStringContainsString('Your access: <b>read and drafts</b>', $html);
+
+        // Sharing: Ben sees only people who already have access and types anyone else's login.
+        [, , $html] = $this->http('GET', '/admin/account?email=bob%40example.test');
+        $this->assertStringNotContainsString('zoe@example.test', $html, 'no list of everyone for people who are not admins');
+        $this->assertStringContainsString('name="share_login"', $html);
+        [$st, , $html] = $this->http('POST', '/admin/account?email=bob%40example.test', $keep + ['share_login' => 'nobody@example.test', 'share_level' => 'read']);
+        $this->assertSame(400, $st);
+        $this->assertStringContainsString('Nobody signs in with nobody@example.test', $html);
+        $this->assertSame(302, $this->http('POST', '/admin/account?email=bob%40example.test', $keep + ['share_login' => 'Zoe@Example.test', 'share_level' => 'read'])[0]);
+        $zoe = (string) array_key_first(array_filter($this->cfg()->get('users'), fn ($u) => $u['login'] === 'zoe@example.test'));
+        $this->assertSame('read', \AnyMailMcp\Users::levelOf($this->cfg()->get('users')[$zoe] + ['levels' => []], 'bob@example.test'));
+        $keep['access'][$zoe] = 'read';
 
         // Changing a server (with the password) makes the mailbox public-only: a private host is refused.
         $keep['imap']['port'] = 3994;

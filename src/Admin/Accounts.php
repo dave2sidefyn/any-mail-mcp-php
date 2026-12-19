@@ -33,6 +33,11 @@ final class Accounts
     /** Adding attempts (autodetection, password checks of existing mailboxes) per person who is not an admin. */
     private const ADD_ATTEMPTS = 10;
     private const ADD_WINDOW = 3600;
+    /** Look-ups of a person by login when sharing, per person who is not an admin (each one tells whether a login exists). */
+    private const SHARE_LOOKUPS = 30;
+
+    /** @var array{0: ?string, 1: ?string}|null the person typed under "Share with", once looked up: [id, error] */
+    private ?array $newPerson = null;
 
     private readonly Crypto $crypto;
 
@@ -157,6 +162,7 @@ final class Accounts
             : ($stored !== null && !$this->serverChanged($acc, $stored, 'imap') && !$this->serverChanged($acc, $stored, 'smtp') ? $stored['public_only'] : true);
         $owners = $this->postedOwners();
         $notice = array_map(fn ($m) => ['err', $m], array_merge($this->validate($acc), $this->serverChangeProblems($acc, $stored),
+            array_filter([$this->newPerson()[1]]),
             $owners === [] ? ['A mailbox needs at least one owner.'] : []));
         if ($notice === []) {
             [$ok, $notice] = $this->connectionTest($acc);
@@ -208,20 +214,69 @@ final class Accounts
     private function postedLevels(): array
     {
         $out = [];
+        $listable = $this->listable();
         foreach (is_array($_POST['access'] ?? null) ? $_POST['access'] : [] as $id => $level) {
             $level = $level === '1' ? 'full' : $level;
-            if (in_array($level, Users::LEVELS, true) && $this->ui->users->get((string) $id) !== null) {
+            if (in_array($level, Users::LEVELS, true) && in_array((string) $id, $listable, true)) {
                 $out[(string) $id] = $level;
             }
         }
+        $new = $this->newPerson()[0];
+        if ($new !== null && in_array($this->ui->post('share_level'), Users::LEVELS, true)) {
+            $out[$new] = $this->ui->post('share_level');
+        }
         return $out;
+    }
+
+    /**
+     * People the signed-in person may pick in the access table. Admins see everyone (they manage people anyway);
+     * others only who already uses, owns or is paused in this mailbox – they add someone else by typing their login.
+     * @return list<string>
+     */
+    private function listable(): array
+    {
+        if ($this->ui->isAdmin()) {
+            return array_map('strval', array_keys($this->ui->users->all()));
+        }
+        $email = strtolower((string) ($_GET['email'] ?? ''));
+        $acc = $this->ui->cfg->accounts()[$email] ?? null;
+        $ids = [$this->ui->userId()];
+        if ($acc !== null) {
+            $u = $this->ui->users;
+            $ids = array_merge($ids, $u->usersOf($email), $acc['owners'], $u->heldUsersOf($email), $u->heldOwnersOf($email));
+        }
+        return array_values(array_unique(array_map('strval', $ids)));
+    }
+
+    /** @return array{0: ?string, 1: ?string} the person typed under "Share with" (by login) and a problem, if any */
+    private function newPerson(): array
+    {
+        if ($this->newPerson !== null) {
+            return $this->newPerson;
+        }
+        $login = strtolower(trim($this->ui->post('share_login')));
+        if ($login === '') {
+            return $this->newPerson = [null, null];
+        }
+        if (!$this->ui->isAdmin() && !(new RateLimit($this->ui->cfg->dataDir))->hit('share:' . $this->ui->userId(), self::SHARE_LOOKUPS, 3600)) {
+            return $this->newPerson = [null, 'Too many look-ups of people. Please try again in an hour.'];
+        }
+        $id = $this->ui->users->idByLogin($login);
+        return $this->newPerson = $id === null
+            ? [null, 'Nobody signs in with ' . $login . ' on this site. An admin can invite them under People.']
+            : [$id, null];
     }
 
     /** @return list<string> ids of the people ticked as owners */
     private function postedOwners(): array
     {
         $posted = is_array($_POST['owners'] ?? null) ? array_map('strval', array_keys($_POST['owners'])) : [];
-        return array_values(array_intersect($posted, array_keys($this->ui->users->all())));
+        $out = array_values(array_intersect($posted, $this->listable()));
+        $new = $this->newPerson()[0];
+        if ($new !== null && $this->ui->post('share_owner') !== '') {
+            $out[] = $new;
+        }
+        return array_values(array_unique($out));
     }
 
     /**
@@ -364,7 +419,9 @@ final class Accounts
         $this->ui->page(($isNew ? 'Add ' : '') . $acc['email'], 'account-form', [
             'acc' => $acc, 'isNew' => $isNew, 'notice' => $notice, 'languages' => I18n::LANGUAGES,
             'hints' => $hints, 'failed' => $failed,
-            'people' => array_map(fn ($u) => $u['name'] . ' (' . $u['login'] . ')', $this->ui->users->all()),
+            'people' => array_map(fn ($u) => $u['name'] . ' (' . $u['login'] . ')', array_intersect_key($this->ui->users->all(),
+                array_flip(array_merge($this->listable(), array_filter([$this->newPerson()[0]]))))),
+            'byAddress' => !$this->ui->isAdmin(),
             'access' => isset($_POST['access']) || ($this->ui->isPost() && $this->ui->post('action') === 'save') ? $this->postedLevels()
                 : ($isNew ? [$this->ui->userId() => 'full'] : array_combine($ids = $this->ui->users->usersOf($acc['email']),
                     array_map(fn ($id) => Users::levelOf($this->ui->users->get($id), $acc['email']), $ids))),

@@ -40,12 +40,14 @@ final class Stats
 
     /**
      * Totals for the last $days days (today included), optionally for one person only.
-     * @return array{days: array<string, array{all: int, changes: int}>, totals: array, people: array, apps: array, mailboxes: array, tools: array, names: array}
+     * With $visible only counters the viewer may see in detail are counted; the rest only adds up in "hidden".
+     * @param ?callable(?string $user, ?string $account): bool $visible
+     * @return array{days: array<string, array{all: int, changes: int}>, totals: array, people: array, apps: array, mailboxes: array, tools: array, names: array, hidden: int}
      */
-    public function summary(int $days, ?string $onlyUser = null): array
+    public function summary(int $days, ?string $onlyUser = null, ?callable $visible = null): array
     {
         $raw = $this->store->transaction(fn (array &$d) => $d);
-        $out = ['days' => [], 'people' => [], 'apps' => [], 'mailboxes' => [], 'tools' => [], 'names' => $raw['names'] ?? [],
+        $out = ['days' => [], 'people' => [], 'apps' => [], 'mailboxes' => [], 'tools' => [], 'names' => $raw['names'] ?? [], 'hidden' => 0,
             'totals' => ['actions' => 0, 'reads' => 0, 'writes' => 0, 'sent' => 0, 'changes' => 0, 'failed' => 0, 'people' => 0, 'mailboxes' => 0, 'active_days' => 0]];
         for ($i = $days - 1; $i >= 0; $i--) {
             $out['days'][date('Y-m-d', strtotime("-$i days"))] = ['all' => 0, 'changes' => 0];
@@ -58,6 +60,10 @@ final class Stats
             foreach ($counters as $key => [$n, $failed, $sent]) {
                 [$user, $app, $account, $tool] = explode("\t", (string) $key) + ['', '', '', ''];
                 if ($onlyUser !== null && $user !== $onlyUser) {
+                    continue;
+                }
+                if ($visible !== null && !$visible($user !== '' ? $user : null, $account !== '' ? $account : null)) {
+                    $out['hidden'] += $n;
                     continue;
                 }
                 $kind = in_array($tool, self::WRITE_TOOLS, true) ? 'writes' : (in_array($tool, self::CHANGE_TOOLS, true) ? 'changes' : 'reads');
