@@ -292,6 +292,35 @@ final class ToolsTest extends TestCase
         }
     }
 
+    public function testCopyKeepsTheOriginal(): void
+    {
+        $im = self::$tools->mail()->imap(self::$tools->mail()->account(self::A));
+        $im->createFolder('Kopien');
+        $uid = $im->append('INBOX', "From: bob@example.test\r\nTo: alice@example.test\r\nSubject: Kopiertest\r\n\r\nx");
+        $args = ['account' => self::A, 'target_folder' => 'Kopien', 'copy' => true];
+        $r = $this->call('move_messages', $args + ['uid' => $uid]);
+        $this->assertSame(1, $r['copied']);
+        $this->assertArrayNotHasKey('moved', $r);
+        foreach (['INBOX', 'Kopien'] as $folder) {
+            $this->assertSame(1, $this->call('list_messages', ['account' => self::A, 'folder' => $folder, 'subject' => 'Kopiertest'])['total_matches'], $folder);
+        }
+        foreach (['move_messages' => $args, 'delete_messages' => ['account' => self::A]] as $tool => $a) {
+            try {
+                $this->call($tool, ['uids' => [$uid, 99999]] + ($tool === 'move_messages' ? ['copy' => false] : []) + $a);
+                $this->fail($tool . ' accepted an unknown uid');
+            } catch (UserError) {
+                $this->assertSame([$uid], $im->search('INBOX', ['subject' => 'Kopiertest'])); // nothing happened
+            }
+        }
+        // Subfolders follow a renamed folder.
+        $sep = $im->folders()[0]['delimiter'];
+        $im->createFolder('Kopien' . $sep . 'Unter');
+        $this->call('rename_folder', ['account' => self::A, 'folder' => 'Kopien', 'new_name' => 'Ablage']);
+        $names = array_column($im->folders(), 'name');
+        $this->assertContains('Ablage' . $sep . 'Unter', $names);
+        $this->assertNotContains('Kopien', $names);
+    }
+
     public function testFolderNamesThatExistAreRefused(): void
     {
         $this->call('create_folder', ['account' => self::A, 'folder' => 'Doppelt']);

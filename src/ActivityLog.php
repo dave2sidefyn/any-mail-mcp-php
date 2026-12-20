@@ -90,7 +90,7 @@ final class ActivityLog
                 fn ($k) => ($a[$k] ? '' : 'not ') . ['seen' => 'read', 'flagged' => 'flagged', 'answered' => 'answered'][$k],
                 array_keys(array_intersect_key($a, ['seen' => 1, 'flagged' => 1, 'answered' => 1])),
             ))],
-            'move_messages' => [$uids, $folder . ' → ' . ($a['target_folder'] ?? '')],
+            'move_messages' => [$uids, $folder . ' → ' . ($a['target_folder'] ?? ''), !empty($a['copy']) ? 'copy' : ''],
             'delete_messages' => [$folder, $uids, !empty($a['permanent']) ? 'permanently' : 'to trash'],
             'save_draft', 'send_message' => ['to: ' . ($a['to'] ?? '–'), $subject !== null ? '"' . $subject . '"' : '', isset($a['event']) ? 'invitation' : ''],
             'send_draft' => ['draft #' . ($a['uid'] ?? '')],
