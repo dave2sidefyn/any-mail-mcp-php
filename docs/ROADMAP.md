@@ -54,3 +54,20 @@ Origin: private single-installation server (v1.4). This repo is a fresh, generic
 - Done (v1.2.0): replies quote the original by default (not when recipients are given explicitly), in the form mail apps collapse; edited reply drafts stay in their conversation.
 - Done (v1.3.0): one-click updates from the admin area with checksum, rollback and recovery of interrupted updates; changelog as release notes.
 - Done (v1.4.0): search in all folders; calendar invitations can be sent, changed and cancelled; clearer tool definitions for the AI.
+
+## Ideas (not planned yet)
+
+Collected in December 2026, partly by comparing with [codefuturist/email-mcp](https://github.com/codefuturist/email-mcp). Most useful first; opinions and pull requests are welcome.
+
+- **Sign-in with Microsoft and Google (OAuth) for mailboxes.** Would make Outlook.com and Microsoft 365 work, where password sign-in is mostly switched off. The most work: an app has to be registered with each provider.
+- **Recognize newsletters and automated mail** from their headers (`List-Unsubscribe`, `List-Id`, `Auto-Submitted`, `Precedence`) and mark them in `list_messages`, so "what needs an answer?" gets better. Little effort. Senders set these headers themselves, so they are a hint, not a fact.
+- **Send later.** Needs a cron job on the hosting, and has to respect approvals.
+- **Text templates** per mailbox, for teams using info@ or support@.
+- **Ready-made prompts** (MCP prompts), e.g. "sort my inbox". Little effort, but not every app shows them.
+- **Remove single people from an invitation.** `update_invite` can only add people or cancel for everyone.
+
+Left out on purpose:
+
+- Sorting new mail automatically as it arrives: needs a program that runs all the time, which plain web hosting usually does not allow.
+- Reading login codes from e-mails: too risky if an AI is tricked by a message.
+- Desktop notifications, clipboard, local calendar: only make sense for a server on your own computer.
