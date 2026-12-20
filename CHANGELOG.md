@@ -4,6 +4,11 @@ What changed for people who use or run any-mail-mcp. Format: [Keep a Changelog](
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-20
+
+### Security
+- Updated the bundled library `symfony/mime` to 7.4.27, which fixes five reported vulnerabilities (CVE-2026-149604 to CVE-2026-149608). any-mail-mcp builds its e-mails itself and does not use the affected code.
+
 ## [1.4.0] - 2026-12-20
 
 ### Added
@@ -83,7 +88,8 @@ First public release.
 - Signature editor with logo and rotating variants.
 - Protection against hidden instructions in e-mails: approvals for new recipients, limits, and only visible text reaches the AI.
 
-[Unreleased]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.1.0...v1.2.0
