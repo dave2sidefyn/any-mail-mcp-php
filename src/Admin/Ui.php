@@ -161,7 +161,7 @@ final class Ui
             $nav = View::render('admin/nav', ['ui' => $this]);
             $me = View::render('admin/me', ['ui' => $this]);
             $flash = View::render('admin/flash', ['flash' => $this->session->takeFlash()]);
-            if ($this->isAdmin() && !$this->isPost()) {
+            if ($this->isAdmin() && !$this->isPost() && $template !== 'updates') { // that page says it itself
                 try {
                     $new = (new \AnyMailMcp\UpdateCheck($this->cfg))->available();
                     $flash = ($new !== null ? View::render('admin/update', ['ui' => $this, 'new' => $new]) : '') . $flash;

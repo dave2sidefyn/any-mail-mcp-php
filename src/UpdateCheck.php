@@ -12,6 +12,9 @@ use Throwable;
 final class UpdateCheck
 {
     public const REPO = 'dave2sidefyn/any-mail-mcp-php';
+    public const ASSET = 'any-mail-mcp.zip';
+    public const DOWNLOAD = 'https://github.com/' . self::REPO . '/releases/download/';
+    private const API = 'https://api.github.com/repos/' . self::REPO . '/releases/latest';
     private const INTERVAL = 86400;
     private const RETRY_AFTER_ERROR = 6 * 3600;
 
@@ -28,7 +31,7 @@ final class UpdateCheck
         return $this->cfg->get('update_check', true) !== false && !getenv('ANY_MAIL_MCP_NO_UPDATE_CHECK');
     }
 
-    /** @return array{version: string, url: string, date: ?string}|null the newer release, if there is one */
+    /** @return array|null (see parse) the newer release, if there is one */
     public function available(bool $refresh = true): ?array
     {
         if (!$this->enabled()) {
@@ -55,7 +58,7 @@ final class UpdateCheck
         $latest = null;
         $error = null;
         try {
-            $latest = self::parse($this->fetch('https://api.github.com/repos/' . self::REPO . '/releases/latest'));
+            $latest = self::parse($this->fetch(self::API));
         } catch (Throwable $e) {
             $error = mb_substr($e->getMessage(), 0, 200);
         }
@@ -66,7 +69,7 @@ final class UpdateCheck
         return $state;
     }
 
-    /** @return array{version: string, url: string, date: ?string} */
+    /** @return array{version: string, url: string, date: ?string, notes: string, asset: ?array{size: int, sha256: string}} */
     public static function parse(string $json): array
     {
         $r = json_decode($json, true);
@@ -80,7 +83,14 @@ final class UpdateCheck
             $url = 'https://github.com/' . self::REPO . '/releases/latest';
         }
         $date = is_string($r['published_at'] ?? null) ? substr($r['published_at'], 0, 10) : null;
-        return ['version' => $version, 'url' => $url, 'date' => $date];
+        $asset = null;
+        foreach ((array) ($r['assets'] ?? []) as $a) {
+            if (is_array($a) && ($a['name'] ?? null) === self::ASSET && preg_match('/^sha256:([a-f0-9]{64})$/D', (string) ($a['digest'] ?? ''), $m)) {
+                $asset = ['size' => (int) ($a['size'] ?? 0), 'sha256' => $m[1]];
+            }
+        }
+        return ['version' => $version, 'url' => $url, 'date' => $date,
+            'notes' => is_string($r['body'] ?? null) ? mb_substr($r['body'], 0, 20_000) : '', 'asset' => $asset];
     }
 
     private function fetch(string $url): string

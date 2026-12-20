@@ -12,14 +12,15 @@ final class LocalServer
     /** @var array<string, string> */
     public array $cookies = [];
 
-    public function __construct(public readonly string $dataDir)
+    /** @param ?string $root another copy of the app; $env extra environment variables */
+    public function __construct(public readonly string $dataDir, ?string $root = null, array $env = [])
     {
         $port = random_int(20000, 40000);
         $this->base = 'http://127.0.0.1:' . $port;
-        $root = dirname(__DIR__, 2);
+        $root ??= dirname(__DIR__, 2);
         $this->proc = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, $root . '/index.php'], [
             0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w'],
-        ], $pipes, $root, ['ANY_MAIL_MCP_DATA' => $dataDir] + getenv());
+        ], $pipes, $root, $env + ['ANY_MAIL_MCP_DATA' => $dataDir] + getenv());
         for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $port); $i++) {
             usleep(100_000);
         }
@@ -27,6 +28,8 @@ final class LocalServer
 
     public function stop(): void
     {
+        // Workers (PHP_CLI_SERVER_WORKERS) would outlive the server process.
+        exec('pkill -P ' . (int) proc_get_status($this->proc)['pid'] . ' 2>/dev/null');
         proc_terminate($this->proc);
         proc_close($this->proc);
     }

@@ -11,6 +11,9 @@ use AnyMailMcp\MailboxStatus;
 use AnyMailMcp\OAuth;
 use AnyMailMcp\RateLimit;
 use AnyMailMcp\Setup\ProviderHints;
+use AnyMailMcp\UpdateCheck;
+use AnyMailMcp\Updater;
+use AnyMailMcp\UserError;
 use AnyMailMcp\Users;
 
 /**
@@ -19,9 +22,10 @@ use AnyMailMcp\Users;
  */
 final class Admin
 {
-    private const ADMIN_ONLY = ['/admin/users', '/admin/recovery-key']; // /admin/account: adding is for admins, a mailbox's settings for its owners
+    private const ADMIN_ONLY = ['/admin/users', '/admin/recovery-key', '/admin/updates']; // /admin/account: adding is for admins, a mailbox's settings for its owners
 
-    public static function handle(Config $cfg, OAuth $oauth, string $base, string $route): never
+    /** @param resource|null $requestLock see Updater */
+    public static function handle(Config $cfg, OAuth $oauth, string $base, string $route, $requestLock = null): never
     {
         $ui = new Ui($cfg, $oauth, Session::forConfig($cfg), $base);
         if ($route === '/setup') {
@@ -59,7 +63,7 @@ final class Admin
             '/admin/connections' => (new Connections($ui))->handle(),
             '/admin/profile', '/admin/password' => self::profile($ui),
             '/admin/logout' => self::logout($ui),
-            '/admin/updates' => self::updates($ui),
+            '/admin/updates' => self::updates($ui, new Updater($cfg, $base, $requestLock)),
             '/admin/recovery-key' => self::recoveryKey($ui),
             default => $ui->message('Not found', 'This page does not exist.', 404),
         };
@@ -143,11 +147,13 @@ final class Admin
             'mailboxes' => $ui->users->mailboxesOf($user)], $error ? 400 : 200);
     }
 
-    private static function updates(Ui $ui): never
+    private static function updates(Ui $ui, Updater $updater): never
     {
-        $ui->requireAdmin();
+        $check = new UpdateCheck($ui->cfg);
+        if ($ui->isPost() && $ui->post('action') === 'install') {
+            self::install($ui, $updater, $check);
+        }
         if ($ui->isPost()) {
-            $check = new \AnyMailMcp\UpdateCheck($ui->cfg);
             match ($ui->post('action')) {
                 'off' => $ui->cfg->set('update_check', false),
                 'on' => $ui->cfg->set('update_check', true),
@@ -162,8 +168,37 @@ final class Admin
             } else {
                 $ui->session->flash('ok', 'This installation no longer checks for new versions.');
             }
+            $ui->redirect('/admin/updates');
         }
-        $ui->redirect('/help#updates');
+        $ui->page('Updates', 'updates', ['enabled' => $check->enabled(), 'state' => $check->state(), 'new' => $check->available(false),
+            'problem' => $updater->problem()]);
+    }
+
+    /** Installs exactly the version whose notes the admin saw. */
+    private static function install(Ui $ui, Updater $updater, UpdateCheck $check): never
+    {
+        $version = $ui->post('version');
+        $error = null;
+        $checked = true;
+        try {
+            $st = $check->checkNow(); // fresh checksum
+            $new = $check->available(false);
+            if ($st['error'] !== null) {
+                throw new UserError('Could not reach GitHub: ' . $st['error']);
+            }
+            if ($new === null || $new['version'] !== $version) {
+                throw new UserError('Another version is out by now. Please have a look and start again.');
+            }
+            $checked = $updater->install($new);
+        } catch (UserError $e) {
+            $error = $e->getMessage();
+        }
+        // The files may be the new ones already: only use classes that are loaded (see Updater::replace).
+        (new ActivityLog($ui->cfg->dataDir))->note('Admin area', 'update', null, \AnyMailMcp\McpServer::VERSION . ' → ' . mb_substr($version, 0, 40), $error,
+            $ui->userId(), $ui->user()['name'] ?? null);
+        $ui->session->flash($error === null ? 'ok' : 'warn', $error !== null ? 'Not updated: ' . $error
+            : 'Version ' . $version . ' is installed.' . ($checked ? '' : ' This server cannot call itself, so please check that everything works. The previous files are in the folder .update/old.'));
+        $ui->redirect('/admin/updates');
     }
 
     private static function logout(Ui $ui): never

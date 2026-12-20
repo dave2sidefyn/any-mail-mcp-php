@@ -4,6 +4,11 @@ What changed for people who use or run any-mail-mcp. Format: [Keep a Changelog](
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-20
+
+### Added
+- Admins install updates with one click (*Updates* in the admin area, [#3](https://github.com/dave2sidefyn/any-mail-mcp-php/issues/3)): the download is checked against GitHub's checksum, and the previous version is put back when the new one does not start. Needs the PHP extension `zip` and write access to the app folder. The update to 1.3.0 itself is still done by hand.
+
 ## [1.2.0] - 2026-12-20
 
 ### Changed
@@ -65,7 +70,8 @@ First public release.
 - Signature editor with logo and rotating variants.
 - Protection against hidden instructions in e-mails: approvals for new recipients, limits, and only visible text reaches the AI.
 
-[Unreleased]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.0.1...v1.0.2

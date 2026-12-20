@@ -9,7 +9,8 @@ use Throwable;
 /** HTTP front controller: routes OAuth, discovery, signature assets and MCP requests. */
 final class App
 {
-    public static function run(string $appDir): never
+    /** @param resource|null $requestLock held during the request, see Updater */
+    public static function run(string $appDir, $requestLock = null): never
     {
         try {
             $cfg = Config::load($appDir);
@@ -21,6 +22,9 @@ final class App
             Http::json(['error' => 'server_misconfigured', 'error_description' => 'Configuration cannot be loaded'], 500);
         }
         Http::securityHeaders($cfg);
+        if (defined('AMM_UPDATE_CHECK')) {
+            self::updateCheck($cfg);
+        }
         $route = Http::route();
         $base = Http::baseUrl($cfg);
         $oauth = OAuth::forConfig($cfg);
@@ -51,7 +55,7 @@ final class App
         }
 
         if ($route === '/setup' || $route === '/help' || $route === '/invite' || $route === '/admin' || str_starts_with($route, '/admin/')) {
-            Admin\Admin::handle($cfg, $oauth, $base, $route);
+            Admin\Admin::handle($cfg, $oauth, $base, $route, $requestLock);
         }
         match ($route) {
             '/oauth/register' => (function () use ($oauth, $base) { self::cors(); $oauth->register($base); })(),
@@ -61,6 +65,19 @@ final class App
             default => Http::json(['error' => 'not_found'], 404),
         };
         exit;
+    }
+
+    /** Answers the update (see Updater): settings readable, pages and tools load. Runs before anything is migrated. */
+    private static function updateCheck(Config $cfg): never
+    {
+        try {
+            $ok = Page::render('Update', View::render('running', ['base' => ''])) !== ''
+                && Tools::create($cfg, new Crypto($cfg->dataDir), '')->list() !== [];
+        } catch (Throwable $e) {
+            error_log('any-mail-mcp: update check: ' . $e->getMessage());
+            $ok = false;
+        }
+        Http::json(['ok' => $ok, 'version' => McpServer::VERSION], $ok ? 200 : 500);
     }
 
     private static function mcp(Config $cfg, OAuth $oauth, string $base): never

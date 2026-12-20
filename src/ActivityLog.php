@@ -16,7 +16,7 @@ final class ActivityLog
         'get_attachment' => 'Opened attachment', 'set_flags' => 'Marked', 'move_messages' => 'Moved', 'delete_messages' => 'Deleted',
         'save_draft' => 'Saved draft', 'send_draft' => 'Sent draft', 'send_message' => 'Sent', 'reply_message' => 'Replied',
         'forward_message' => 'Forwarded', 'respond_invite' => 'Answered invitation', 'create_folder' => 'Created folder',
-        'rename_folder' => 'Renamed folder', 'delete_folder' => 'Deleted folder',
+        'rename_folder' => 'Renamed folder', 'delete_folder' => 'Deleted folder', 'update' => 'Updated any-mail-mcp',
     ];
     public const READ_TOOLS = ['list_accounts', 'list_folders', 'list_messages', 'read_message', 'get_thread', 'get_attachment'];
 
@@ -31,6 +31,12 @@ final class ActivityLog
     public function add(string $app, string $tool, ?string $account, string $details, ?string $error, ?string $user = null, ?string $userName = null, bool $sent = false): void
     {
         (new Stats($this->dataDir))->record($user, $userName, mb_substr($app, 0, 80), $account, $tool, $error !== null, $sent);
+        $this->note($app, $tool, $account, $details, $error, $user, $userName);
+    }
+
+    /** Logs something that is not an action of an AI app, so it is not counted in the statistics. */
+    public function note(string $app, string $tool, ?string $account, string $details, ?string $error, ?string $user = null, ?string $userName = null): void
+    {
         $entry = ['t' => time(), 'user' => $user, 'name' => $userName, 'app' => mb_substr($app, 0, 80), 'tool' => $tool, 'account' => $account,
             'details' => mb_substr($details, 0, 300), 'error' => $error === null ? null : mb_substr($error, 0, 300)];
         $this->store->transaction(function (array &$d) use ($entry): void {

@@ -106,9 +106,9 @@ final class AdminFlowTest extends TestCase
 
         [, , $html] = $this->http('GET', '/admin');
         $this->assertStringContainsString('>v' . \AnyMailMcp\McpServer::VERSION . '</a>', $html, 'version in the footer');
-        [, , $help] = $this->http('GET', '/help');
-        $this->assertStringContainsString('This installation: <b>' . \AnyMailMcp\McpServer::VERSION, $help);
-        $this->assertStringContainsString('Checking for new versions is off', $help, 'switched off for the test suite');
+        [, , $updates] = $this->http('GET', '/admin/updates');
+        $this->assertStringContainsString('Installed: <b>' . \AnyMailMcp\McpServer::VERSION, $updates);
+        $this->assertStringContainsString('Checking for new versions is off', $updates, 'switched off for the test suite');
         $this->assertStringContainsString('alice@example.test', $html);
         $this->assertStringContainsString('Last step: connect Claude', $html, 'onboarding until an app is connected');
         $this->assertStringContainsString('/mcp', $html);
