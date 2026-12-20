@@ -28,7 +28,7 @@ Here you can give access to mailboxes you own; owners of other mailboxes do that
 <?php foreach ($users as $id => $u): ?>
 <details class="client"<?= count($users) === 1 ? ' open' : '' ?>>
   <summary><?= $e($u['name']) ?> <span class="muted">– <?= $e($u['login']) ?> · <?= $u['role'] === 'admin' ? 'Admin' : 'User' ?>
-    · <?= count($u['mailboxes']) ?> mailbox<?= count($u['mailboxes']) === 1 ? '' : 'es' ?><?= $u['password_hash'] === null ? ' · invitation open' : '' ?><?= $id === $me ? ' · you' : '' ?></span></summary>
+    · <?= count($u['mailboxes']) ?> mailbox<?= count($u['mailboxes']) === 1 ? '' : 'es' ?><?= $u['password_hash'] === null ? ' · invitation open' : '' ?><?= (string) $id === $me ? ' · you' : '' ?></span></summary>
   <form method="post">
     <?= $ui->csrf() ?><input type="hidden" name="id" value="<?= $e($id) ?>">
     <label>Role</label><?= $roleSelect($u['role']) ?>
@@ -37,7 +37,7 @@ Here you can give access to mailboxes you own; owners of other mailboxes do that
     <div class="row">
       <button name="action" value="update">Save</button>
       <button class="secondary" name="action" value="invite"><?= $u['password_hash'] === null ? 'New invitation link' : 'Password reset link' ?></button>
-      <?php if ($id !== $me): ?><button class="danger" name="action" value="remove" formnovalidate>Remove</button><?php endif ?>
+      <?php if ((string) $id !== $me): ?><button class="danger" name="action" value="remove" formnovalidate>Remove</button><?php endif ?>
     </div>
   </form>
 </details>

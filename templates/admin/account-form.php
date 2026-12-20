@@ -103,7 +103,7 @@ IMAP is for reading, SMTP for sending.</p>
         Give access again once you know it was really them.</span><?php endif ?></td>
         <td><select name="access[<?= $e($id) ?>]" aria-label="What <?= $e($label) ?> may do"><?php foreach (['' => '–', 'read' => 'Read only', 'drafts' => 'Read and drafts', 'full' => 'Full'] as $v => $t): ?>
           <option value="<?= $v ?>"<?= ($access[$id] ?? '') === $v ? ' selected' : '' ?>><?= $t ?></option><?php endforeach ?></select></td>
-        <td><input type="checkbox" name="owners[<?= $e($id) ?>]" value="1" aria-label="<?= $e($label) ?> owns it"<?= in_array($id, $owners, true) ? ' checked' : '' ?>></td></tr>
+        <td><input type="checkbox" name="owners[<?= $e($id) ?>]" value="1" aria-label="<?= $e($label) ?> owns it"<?= in_array((string) $id, $owners, true) ? ' checked' : '' ?>></td></tr>
       <?php endforeach ?>
       <?php if ($byAddress): ?>
       <tr><td><label for="share_login">Share with someone else – their login e-mail</label>
