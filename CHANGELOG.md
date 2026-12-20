@@ -4,6 +4,9 @@ What changed for people who use or run any-mail-mcp. Format: [Keep a Changelog](
 
 ## [Unreleased]
 
+### Security
+- Updated the bundled library `symfony/mime` to 7.4.27, which fixes five reported vulnerabilities (CVE-2026-149604 to CVE-2026-149608). any-mail-mcp builds its e-mails itself and does not use the affected code.
+
 ## [1.4.0] - 2026-12-20
 
 ### Added
