@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace AnyMailMcp\Tests\Integration;
 
 use AnyMailMcp\Crypto;
+use AnyMailMcp\Mail\Mime;
 use AnyMailMcp\Tools;
 use AnyMailMcp\UserError;
 use PHPUnit\Framework\Attributes\Depends;
@@ -122,20 +123,23 @@ final class ToolsTest extends TestCase
     #[Depends('testSendReadAndAttachment')]
     public function testReplyDraftSendDraftAndThread(array $orig): void
     {
-        $d = $this->call('reply_message', ['account' => self::B, 'uid' => $orig['uid'], 'body' => 'Danke, passt.', 'quote_original' => true]);
+        $d = $this->call('reply_message', ['account' => self::B, 'uid' => $orig['uid'], 'body' => 'Danke, passt.']);
         $this->assertTrue($d['saved_as_draft']);
         $this->assertSame('Re: Offerte Grüsse', $d['subject']);
         $this->assertSame([self::A], $d['to']);
         $this->assertIsInt($d['uid']);
 
         $draft = $this->call('read_message', ['account' => self::B, 'folder' => 'Drafts', 'uid' => $d['uid']]);
-        $this->assertStringContainsString('--- Original message ---', $draft['text']);
+        $this->assertMatchesRegularExpression('/Danke, passt\..*On \d+ \w+ \d{4} at \d\d:\d\d, Alice Test <alice@example\.test> wrote:\n\n> Hallo Bob\n> anbei die Liste\./s',
+            $draft['text'], 'the original is quoted by default');
+        $this->assertThreaded($orig['message_id'], $d['uid']);
 
         // Edit the draft: replace it.
         $c = $this->call('save_draft', ['account' => self::B, 'to' => self::A, 'subject' => 'Re: Offerte Grüsse',
             'body' => 'Danke, passt. (korrigiert)', 'replace_uid' => $d['uid']]);
         $this->assertTrue($c['replaced_draft_removed']);
         $this->assertSame(1, $this->call('list_messages', ['account' => self::B, 'folder' => 'Drafts'])['total_matches']);
+        $this->assertThreaded($orig['message_id'], $c['uid']);
 
         $s = $this->call('send_draft', ['account' => self::B, 'uid' => $c['uid']]);
         $this->assertTrue($s['sent'], json_encode($s));
@@ -151,9 +155,50 @@ final class ToolsTest extends TestCase
         // alice's threaded reply links to bob's sent draft (In-Reply-To), found in bob's Sent folder.
         $latest = $this->waitInbox(self::B, 'Re: Offerte');
         $t = $this->call('get_thread', ['account' => self::B, 'uid' => $latest]);
-        $this->assertSame(2, $t['count'], json_encode($t));
-        $this->assertSame(['Sent', 'INBOX'], array_column($t['messages'], 'folder'));
+        // The edited draft kept its threading headers, so alice's original is part of the conversation too.
+        $this->assertSame(3, $t['count'], json_encode($t));
+        $this->assertSame(['INBOX', 'Sent', 'INBOX'], array_column($t['messages'], 'folder'));
         $this->assertSame('Offerte Grüsse', $t['subject']);
+    }
+
+    private function bobImap(): \AnyMailMcp\Mail\Imap
+    {
+        $cfg = \AnyMailMcp\Config::load(dirname(__DIR__, 2));
+        $mail = new \AnyMailMcp\Mail\MailService($cfg, new Crypto(self::$dataDir));
+        return $mail->imap($mail->account(self::B));
+    }
+
+    private function assertThreaded(string $messageId, int $draftUid): void
+    {
+        $im = $this->bobImap();
+        $h = Mime::parseHeaders($im->rawHeader($im->fetch('Drafts', $draftUid, false)));
+        $this->assertSame($messageId, $h['in-reply-to'] ?? null);
+        $this->assertSame($messageId, $h['references'] ?? null);
+    }
+
+    #[Depends('testSendReadAndAttachment')]
+    public function testReplyQuotesOnlyOnRequestWhenRecipientsAreGiven(array $orig): void
+    {
+        $text = function (array $args) use ($orig): string {
+            $d = $this->call('reply_message', ['account' => self::B, 'uid' => $orig['uid'], 'body' => 'Kurz'] + $args);
+            $t = $this->call('read_message', ['account' => self::B, 'folder' => 'Drafts', 'uid' => $d['uid']])['text'];
+            $this->call('delete_messages', ['account' => self::B, 'folder' => 'Drafts', 'uids' => [$d['uid']], 'permanent' => true]);
+            return $t;
+        };
+        $this->assertStringContainsString('anbei die Liste', $text([]));
+        $this->assertStringNotContainsString('anbei die Liste', $text(['quote_original' => false]));
+        foreach (['to', 'cc', 'bcc'] as $field) {
+            $this->assertStringNotContainsString('anbei die Liste', $text([$field => 'carol@example.test']), $field);
+        }
+        $this->assertStringContainsString('anbei die Liste', $text(['cc' => 'carol@example.test', 'quote_original' => true]));
+
+        // An HTML-only reply: the text version has the reply too, not only the quote; the HTML quote is marked for mail apps.
+        $d = $this->call('reply_message', ['account' => self::B, 'uid' => $orig['uid'], 'html' => '<p>Nur HTML</p>']);
+        $im = $this->bobImap();
+        $b = $im->body($im->fetch('Drafts', $d['uid']));
+        $this->assertMatchesRegularExpression('/^Nur HTML\s.*> anbei die Liste/s', $b['text']);
+        $this->assertStringContainsString('<blockquote class="gmail_quote"', $b['html']);
+        $this->call('delete_messages', ['account' => self::B, 'folder' => 'Drafts', 'uids' => [$d['uid']], 'permanent' => true]);
     }
 
     #[Depends('testSendReadAndAttachment')]

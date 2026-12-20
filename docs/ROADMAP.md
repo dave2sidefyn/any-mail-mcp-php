@@ -51,3 +51,4 @@ Origin: private single-installation server (v1.4). This repo is a fresh, generic
 - Done: security hardening (password change signs out apps, per-login limits, HSTS, pinned site address, data folder moves out of the web root, token expiry, session max age, prompt-injection hint).
 - Done: prompt-injection protection (approvals for new recipients, limits, hidden-text removal, content markers).
 - Done (v1.1.0): mailbox owners – admins see that other mailboxes exist, not their content; own mailboxes for everyone (optional, public servers only); share levels read / drafts / full; access paused after a password reset; settings, approvals and the activity log encrypted at rest, with a recovery key.
+- Done (v1.2.0): replies quote the original by default (not when recipients are given explicitly), in the form mail apps collapse; edited reply drafts stay in their conversation.
