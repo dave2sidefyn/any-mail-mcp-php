@@ -22,7 +22,7 @@ final class InviteTest extends TestCase
     public function testSummerTimeIsConvertedToUtc(): void
     {
         $e = Invite::event(['start' => '2027-07-01T23:30', 'end' => '2027-07-02T00:30', 'timezone' => 'Europe/Zurich']);
-        $this->assertSame([':20270701T213000Z', ':20270701T223000Z', '2027-07-01 23:30 – 2027-07-02 00:30'], [$e['start'], $e['end'], $e['when']]);
+        $this->assertSame([':20270701T213000Z', ':20270701T223000Z', '2027-07-01 23:30 – 2027-07-02 00:30 (Europe/Zurich)'], [$e['start'], $e['end'], $e['when']]);
     }
 
     public static function invalid(): array
@@ -48,10 +48,20 @@ final class InviteTest extends TestCase
         Invite::event(array_filter($event, fn ($v) => $v !== null));
     }
 
+    public function testEventCanBeReadBackForAChange(): void
+    {
+        foreach ([['start' => '2027-03-28', 'end' => '2027-03-29', 'location' => ''],
+                  ['start' => '2027-07-01T23:30', 'end' => '2027-07-02T00:30', 'timezone' => 'America/New_York', 'location' => 'A; B, C\\D']] as $args) {
+            $ics = Invite::build(Invite::event($args) + ['title' => 'T', 'attendees' => ['b@example.test']], 'a@example.test', 'A');
+            $this->assertSame($args, Invite::eventArgs(Invite::parse($ics)));
+        }
+        $this->assertNull(Invite::eventArgs(Invite::parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nDTSTART:20270101T100000Z\r\nDTEND:20270101T110000Z\r\nEND:VEVENT\r\nEND:VCALENDAR")));
+    }
+
     public function testValuesCannotAddCalendarLines(): void
     {
         $e = Invite::event(['start' => '2027-01-15', 'end' => '2027-01-15', 'location' => "Room\r\nATTENDEE:mailto:evil@example.com"]);
-        $ics = Invite::request($e, 'Title', 'a@example.test', "Al\"ice\r\nX:y", ['b@example.test']);
+        $ics = Invite::build($e + ['title' => 'Title', 'attendees' => ['b@example.test']], 'a@example.test', "Al\"ice\r\nX:y");
         $this->assertSame(['b@example.test'], array_column(Invite::parse($ics)['attendees'], 'email'));
         $this->assertDoesNotMatchRegularExpression('/^(X:|ATTENDEE:)/m', $ics);
     }

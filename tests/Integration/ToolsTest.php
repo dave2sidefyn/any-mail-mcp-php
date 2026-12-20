@@ -330,6 +330,46 @@ final class ToolsTest extends TestCase
         $this->assertSame('ACCEPTED', $answer['invite']['attendees'][0]['status']);
     }
 
+    public function testInvitationChangeAndCancel(): void
+    {
+        $this->call('send_message', ['account' => self::A, 'to' => self::B, 'subject' => 'Planung', 'body' => 'Hallo',
+            'event' => ['start' => '2027-02-01T09:00', 'end' => '2027-02-01T10:00', 'timezone' => 'Europe/Zurich', 'location' => 'Bern']]);
+        $first = $this->call('read_message', ['account' => self::B, 'uid' => $this->waitInbox(self::B, 'Planung')])['invite'];
+        $sentUid = $this->call('list_messages', ['account' => self::A, 'folder' => 'Sent', 'subject' => 'Planung'])['messages'][0]['uid'];
+
+        $d = $this->call('update_invite', ['account' => self::A, 'uid' => $sentUid, 'start' => '2027-02-02T11:00', 'end' => '2027-02-02T12:00', 'body' => 'Neuer Termin']);
+        $this->assertTrue($d['saved_as_draft']);
+        $this->assertSame([self::B], $d['attendees']);
+        $this->assertTrue($this->call('send_draft', ['account' => self::A, 'uid' => $d['uid']])['sent']);
+        $msg = $this->call('read_message', ['account' => self::B, 'uid' => $this->waitInbox(self::B, 'ndert: Planung')]);
+        $new = $msg['invite'];
+        $this->assertStringContainsString('Wann: 2027-02-02 11:00–12:00 (Europe/Zurich)', $msg['text']);
+        $this->assertSame([$first['uid'], 'REQUEST', 'Planung', '20270202T100000Z', 'Bern'], [$new['uid'], $new['method'], $new['summary'], $new['start'], $new['location']]);
+        $this->assertGreaterThan($first['sequence'], $new['sequence']);
+
+        // From the first version again: the number must still go up, or calendars ignore the message.
+        sleep(1);
+        $r = $this->call('update_invite', ['account' => self::A, 'uid' => $sentUid, 'cancel' => true, 'send' => true]);
+        $this->assertTrue($r['sent'], json_encode($r));
+        $gone = $this->call('read_message', ['account' => self::B, 'uid' => $this->waitInbox(self::B, 'Abgesagt: Planung')])['invite'];
+        $this->assertSame([$first['uid'], 'CANCEL'], [$gone['uid'], $gone['method']]);
+        $this->assertGreaterThan($new['sequence'], $gone['sequence']);
+
+        $cancelled = $this->call('list_messages', ['account' => self::A, 'folder' => 'Sent', 'subject' => 'Abgesagt: Planung'])['messages'][0]['uid'];
+        foreach ([['uid' => $cancelled, 'location' => 'Thun'], ['uid' => $sentUid], ['uid' => $sentUid, 'cancel' => true, 'location' => 'Thun'],
+                  ['uid' => $sentUid, 'start' => '2027-02-02T11:00'], ['uid' => $sentUid, 'start' => '2027-02-02', 'end' => '2027-02-03T10:00']] as $bad) {
+            try {
+                $this->call('update_invite', ['account' => self::A] + $bad);
+                $this->fail('Accepted: ' . json_encode($bad));
+            } catch (UserError $e) {
+                $this->addToAssertionCount(1);
+            }
+        }
+        $this->expectExceptionMessage('Only invitations sent from this account');
+        $inbox = $this->waitInbox(self::B, 'Planung');
+        $this->call('update_invite', ['account' => self::B, 'folder' => 'INBOX', 'uid' => $inbox, 'cancel' => true]);
+    }
+
     public function testInviteAcceptLocalizedReply(): void
     {
         $ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:test-" . bin2hex(random_bytes(4)) . "\r\n"

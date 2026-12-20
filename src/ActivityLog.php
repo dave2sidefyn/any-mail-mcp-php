@@ -15,7 +15,7 @@ final class ActivityLog
         'list_folders' => 'Listed folders', 'list_messages' => 'Searched', 'read_message' => 'Read', 'get_thread' => 'Read conversation',
         'get_attachment' => 'Opened attachment', 'set_flags' => 'Marked', 'move_messages' => 'Moved', 'delete_messages' => 'Deleted',
         'save_draft' => 'Saved draft', 'send_draft' => 'Sent draft', 'send_message' => 'Sent', 'reply_message' => 'Replied',
-        'forward_message' => 'Forwarded', 'respond_invite' => 'Answered invitation', 'create_folder' => 'Created folder',
+        'forward_message' => 'Forwarded', 'respond_invite' => 'Answered invitation', 'update_invite' => 'Changed invitation', 'create_folder' => 'Created folder',
         'rename_folder' => 'Renamed folder', 'delete_folder' => 'Deleted folder', 'update' => 'Updated any-mail-mcp',
     ];
     public const READ_TOOLS = ['list_accounts', 'list_folders', 'list_messages', 'read_message', 'get_thread', 'get_attachment'];
@@ -97,6 +97,7 @@ final class ActivityLog
             'reply_message', 'forward_message', 'respond_invite' => [$folder, $uids,
                 isset($a['response']) ? (string) $a['response'] : '', isset($a['to']) ? 'to: ' . $a['to'] : '',
                 ($a['send'] ?? false) === true ? 'sent' : 'as draft'],
+            'update_invite' => [$uids, !empty($a['cancel']) ? 'cancel' : 'change', $subject !== null ? '"' . $subject . '"' : '', ($a['send'] ?? false) === true ? 'sent' : 'as draft'],
             'create_folder', 'delete_folder' => [(string) ($a['folder'] ?? '')],
             'rename_folder' => [($a['folder'] ?? '') . ' → ' . ($a['new_name'] ?? '')],
             default => [],

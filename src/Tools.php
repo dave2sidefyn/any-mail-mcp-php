@@ -80,7 +80,7 @@ final class Tools
             'signature' => $signature,
             'attachments' => $attachments,
             'event' => ['type' => 'object', 'additionalProperties' => false, 'required' => ['start', 'end'],
-                'description' => 'Makes the e-mail a calendar invitation: to and cc are the attendees, subject is the title, this account is the organizer. Time and place are added to the text. It is not entered in the organizer\'s own calendar',
+                'description' => 'Makes the e-mail a calendar invitation: to and cc are the attendees, subject is the title, this account is the organizer. Time and place are added to the text. It is not entered in the organizer\'s own calendar. Change or cancel it later with update_invite',
                 'properties' => [
                     'start' => $s('Local time YYYY-MM-DDTHH:MM, or YYYY-MM-DD for all-day'),
                     'end' => $s('Same format as start; for all-day events the last day'),
@@ -160,9 +160,19 @@ final class Tools
                     'include_attachments' => $b('Include the original attachments (default true)'), 'signature' => $signature, 'attachments' => $attachments] + $send,
                 ['account', 'uid', 'to'], $danger],
             ['respond_invite', 'Accept, decline or tentatively accept a calendar invitation that read_message shows as invite. The organizer gets an iCalendar REPLY, so their calendar shows the answer; reply_message would only send text. '
-                . 'Saves a draft unless send is true. Does not add the event to the user\'s own calendar. To invite others use event in save_draft or send_message.' . self::APPROVAL,
+                . 'Saves a draft unless send is true. Does not add the event to the user\'s own calendar. To invite others use event in save_draft or send_message; to change such an invitation use update_invite.' . self::APPROVAL,
                 $acc + $fld + $uid + ['response' => ['type' => 'string', 'enum' => ['accept', 'decline', 'tentative'], 'description' => 'The answer'], 'comment' => $s('Optional note to the organizer')] + $send,
                 ['account', 'uid', 'response'], $danger],
+            ['update_invite', 'Change or cancel a calendar invitation that this account sent with event in save_draft or send_message. Everyone invited gets the new version or the cancellation, and their calendar updates the event. '
+                . 'Give only what changes, or cancel true. Find the uid with list_messages in folder Sent; if it was changed before, use the latest version. Saves a draft unless send is true. '
+                . 'Not for invitations made in a calendar app (change them there) or received from others (respond_invite). People cannot be removed, only everyone cancelled.' . self::APPROVAL,
+                $acc + ['uid' => $i('UID of the sent invitation'), 'folder' => $s('Folder of the sent invitation, default the sent folder of the account'),
+                    'cancel' => $b('true = cancel the event for everyone; then give no changes (default false)'),
+                    'start' => $s('New start, local time YYYY-MM-DDTHH:MM, or YYYY-MM-DD for all-day; only together with end'), 'end' => $s('New end, same format as start'),
+                    'timezone' => $s('IANA time zone of start and end, default the one of the invitation'), 'location' => $s('New place or meeting link; empty text removes it'),
+                    'subject' => $s('New title'), 'add_attendees' => $s('Comma-separated addresses to invite as well'),
+                    'body' => $s('Optional plain-text note, e.g. the reason; time and place are added'), 'signature' => $signature] + $send,
+                ['account', 'uid'], $danger],
             ['create_folder', 'Create an empty folder. For a subfolder give the full name with the server\'s separator, as list_folders shows it (e.g. INBOX.Clients or Clients/2026). '
                 . 'Fails when the folder exists already. To change an existing folder use rename_folder, to fill the new one move_messages.',
                 $acc + ['folder' => $s('Full name of the new folder')], ['account', 'folder'], $write],
@@ -224,6 +234,9 @@ final class Tools
         if (isset($args['folder']) && !in_array($name, ['create_folder', 'rename_folder', 'delete_folder'], true)) {
             $folder = $args['folder'] = $m->imap($acc)->resolveFolderName($folder);
         }
+        if ($name === 'update_invite' && !isset($args['folder'])) {
+            $folder = $m->imap($acc)->requireSpecial('sent');
+        }
         if ($name === 'move_messages') {
             $args['target_folder'] = $m->imap($acc)->resolveFolderName($args['target_folder']);
         }
@@ -249,6 +262,7 @@ final class Tools
             'reply_message', 'forward_message' => $this->related($acc, $folder, $args, $name === 'forward_message'),
             'respond_invite' => $this->invites->respond($acc, $folder, $args['uid'], (string) $args['response'],
                 isset($args['comment']) && $args['comment'] !== '' ? (string) $args['comment'] : null, $bool('send') ?? false),
+            'update_invite' => $this->invites->update($acc, $folder, $args['uid'], $args),
             'create_folder' => $m->createFolder($acc, (string) $args['folder']),
             'rename_folder' => $m->renameFolder($acc, (string) $args['folder'], (string) $args['new_name']),
             'delete_folder' => $m->deleteFolder($acc, (string) $args['folder']),

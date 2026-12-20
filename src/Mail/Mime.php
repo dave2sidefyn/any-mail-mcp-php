@@ -72,7 +72,7 @@ final class Mime
             $parts[] = $htmlPart;
         }
         if (!empty($c['calendar'])) { // mail apps show the accept/decline buttons for this part
-            $parts[] = "Content-Type: text/calendar; method=REQUEST; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+            $parts[] = "Content-Type: text/calendar; method=" . ($c['calendar_method'] ?? 'REQUEST') . "; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
                 . chunk_split(base64_encode($c['calendar']), 76, "\r\n");
         }
         $part = $parts[0];

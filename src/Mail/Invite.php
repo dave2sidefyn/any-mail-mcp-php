@@ -5,7 +5,7 @@ namespace AnyMailMcp\Mail;
 
 use AnyMailMcp\UserError;
 
-/** iCalendar (RFC 5545) invitation parsing, REQUEST and REPLY generation (RFC 5546). */
+/** iCalendar (RFC 5545) invitation parsing, and REQUEST, CANCEL and REPLY generation (RFC 5546). */
 final class Invite
 {
     /** @return array|null public fields plus "_raw", "_tz", "_attendees" for building a reply */
@@ -110,9 +110,12 @@ final class Invite
         return implode("\r\n", $ics) . "\r\n";
     }
 
+    /** Marks invitations made here and keeps their time zone (the times are in UTC); "DATE" for all-day events. */
+    private const ZONE = 'X-ANY-MAIL-MCP-TIMEZONE';
+
     /**
      * Checks the event argument of the compose tools.
-     * @return array{start: string, end: string, when: string, location: string} start/end as iCalendar property suffix
+     * @return array{start: string, end: string, zone: string, when: string, location: string} start/end as iCalendar property suffix
      */
     public static function event(array $a): array
     {
@@ -154,24 +157,58 @@ final class Invite
                 $allDay && $sameDay => '',
                 $sameDay => '–' . $at['end']->format('H:i'),
                 default => ' – ' . str_replace('T', ' ', $a['end']),
-            },
+            } . ($allDay ? '' : ' (' . $a['timezone'] . ')'),
+            'zone' => $allDay ? 'DATE' : $a['timezone'],
             'location' => trim($a['location'] ?? ''),
         ];
     }
 
-    /** METHOD:REQUEST for a checked event (see event()). */
-    public static function request(array $event, string $title, string $organizer, string $name, array $attendees): string
+    /** The event argument that a parsed invitation was made from, or null if it was not made here. */
+    public static function eventArgs(array $inv): ?array
     {
-        $ics = ['BEGIN:VCALENDAR', 'PRODID:-//any-mail-mcp-php//EN', 'VERSION:2.0', 'CALSCALE:GREGORIAN', 'METHOD:REQUEST', 'BEGIN:VEVENT',
-            'UID:' . bin2hex(random_bytes(16)) . '@' . substr((string) strrchr($organizer, '@'), 1),
-            'DTSTAMP:' . gmdate('Ymd\THis\Z'), 'SEQUENCE:0', 'STATUS:CONFIRMED', 'DTSTART' . $event['start'], 'DTEND' . $event['end'],
-            self::fold('SUMMARY:' . self::escape($title))];
+        $zone = substr((string) strstr($inv['_raw'][self::ZONE] ?? '', ':'), 1);
+        if ($zone === '' || !isset($inv['start'], $inv['end'])) {
+            return null;
+        }
+        $utc = new \DateTimeZone('UTC');
+        try {
+            if ($zone === 'DATE') {
+                $args = ['start' => (new \DateTimeImmutable($inv['start'], $utc))->format('Y-m-d'),
+                    'end' => (new \DateTimeImmutable($inv['end'], $utc))->modify('-1 day')->format('Y-m-d')];
+            } else {
+                $local = fn (string $t) => (new \DateTimeImmutable($t, $utc))->setTimezone(new \DateTimeZone($zone))->format('Y-m-d\TH:i');
+                $args = ['start' => $local($inv['start']), 'end' => $local($inv['end']), 'timezone' => $zone];
+            }
+        } catch (\Exception) {
+            return null;
+        }
+        return $args + ['location' => $inv['location']];
+    }
+
+    /** Number for a change: always higher than any earlier version, even when an older copy of the invitation was used. */
+    public static function nextSequence(array $inv): int
+    {
+        return max($inv['sequence'] + 1, time() - 1767225600); // seconds since 2026, fits 32 bits
+    }
+
+    /**
+     * METHOD:REQUEST, or CANCEL, for a checked event (see event()).
+     * @param array $event plus title, attendees; for changes also method, uid, sequence
+     */
+    public static function build(array $event, string $organizer, string $name): string
+    {
+        $method = $event['method'] ?? 'REQUEST';
+        $ics = ['BEGIN:VCALENDAR', 'PRODID:-//any-mail-mcp-php//EN', 'VERSION:2.0', 'CALSCALE:GREGORIAN', 'METHOD:' . $method, 'BEGIN:VEVENT',
+            self::fold('UID:' . ($event['uid'] ?? bin2hex(random_bytes(16)) . '@' . substr((string) strrchr($organizer, '@'), 1))),
+            'DTSTAMP:' . gmdate('Ymd\THis\Z'), 'SEQUENCE:' . ($event['sequence'] ?? 0),
+            'STATUS:' . ($method === 'CANCEL' ? 'CANCELLED' : 'CONFIRMED'), 'DTSTART' . $event['start'], 'DTEND' . $event['end'], self::ZONE . ':' . $event['zone'],
+            self::fold('SUMMARY:' . self::escape($event['title']))];
         if ($event['location'] !== '') {
             $ics[] = self::fold('LOCATION:' . self::escape($event['location']));
         }
         $cn = trim(preg_replace('/["\x00-\x1f]/', '', $name) ?? '');
         $ics[] = self::fold('ORGANIZER' . ($cn !== '' ? ';CN="' . $cn . '"' : '') . ':mailto:' . $organizer);
-        foreach (array_unique(array_map('strtolower', $attendees)) as $email) {
+        foreach (array_unique(array_map('strtolower', $event['attendees'])) as $email) {
             $ics[] = self::fold('ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:' . $email);
         }
         return implode("\r\n", $ics) . "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
