@@ -4,6 +4,8 @@ What changed for people who use or run any-mail-mcp. Format: [Keep a Changelog](
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-20
+
 ### Added
 - Messages can be copied to another folder, not only moved (`copy` in `move_messages`).
 
@@ -94,7 +96,8 @@ First public release.
 - Signature editor with logo and rotating variants.
 - Protection against hidden instructions in e-mails: approvals for new recipients, limits, and only visible text reaches the AI.
 
-[Unreleased]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.2.0...v1.3.0

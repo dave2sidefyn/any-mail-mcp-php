@@ -54,6 +54,7 @@ Origin: private single-installation server (v1.4). This repo is a fresh, generic
 - Done (v1.2.0): replies quote the original by default (not when recipients are given explicitly), in the form mail apps collapse; edited reply drafts stay in their conversation.
 - Done (v1.3.0): one-click updates from the admin area with checksum, rollback and recovery of interrupted updates; changelog as release notes.
 - Done (v1.4.0): search in all folders; calendar invitations can be sent, changed and cancelled; clearer tool definitions for the AI.
+- Done (v1.5.0): messages can be copied; tool definitions explain how parameters interact.
 
 ## Ideas (not planned yet)
 
