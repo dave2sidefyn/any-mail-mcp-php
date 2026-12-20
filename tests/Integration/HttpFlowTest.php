@@ -99,7 +99,7 @@ final class HttpFlowTest extends TestCase
         $this->assertSame(202, $st);
         [, , $body] = $this->rpc($tok['access_token'], 'tools/list');
         $tools = json_decode($body, true)['result']['tools'];
-        $this->assertCount(18, $tools);
+        $this->assertCount(19, $tools);
         $this->assertTrue(array_column($tools, 'annotations', 'name')['read_message']['readOnlyHint']);
         [, , $body] = $this->rpc($tok['access_token'], 'tools/call', ['name' => 'list_accounts', 'arguments' => (object) []]);
         $this->assertStringContainsString('alice@example.test', json_decode($body, true)['result']['content'][0]['text']);

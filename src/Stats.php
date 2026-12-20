@@ -11,7 +11,7 @@ final class Stats
 {
     private const KEEP_DAYS = 400;
     public const CHANGE_TOOLS = ['set_flags', 'move_messages', 'delete_messages', 'create_folder', 'rename_folder', 'delete_folder'];
-    public const WRITE_TOOLS = ['save_draft', 'send_draft', 'send_message', 'reply_message', 'forward_message', 'respond_invite'];
+    public const WRITE_TOOLS = ['save_draft', 'send_draft', 'send_message', 'reply_message', 'forward_message', 'respond_invite', 'update_invite'];
 
     private readonly FileStore $store;
 

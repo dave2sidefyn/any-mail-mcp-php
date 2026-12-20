@@ -250,6 +250,126 @@ final class ToolsTest extends TestCase
         $this->call('delete_folder', ['account' => self::A, 'folder' => 'Sent']);
     }
 
+    public function testSearchInAllFolders(): void
+    {
+        $im = self::$tools->mail()->imap(self::$tools->mail()->account(self::A));
+        $im->createFolder('Archiv');
+        $im->createFolder('Spam');
+        $add = fn (string $folder, int $day) => $im->append($folder, "From: bob@example.test\r\nTo: alice@example.test\r\n"
+            . "Subject: Überall $day\r\nDate: Fri, 0$day Jan 2027 10:00:00 +0000\r\n\r\nx");
+        foreach (['INBOX' => [1, 4], 'Archiv' => [2, 5], 'Sent' => [3], 'Trash' => [6], 'Spam' => [7]] as $folder => $days) {
+            foreach ($days as $day) {
+                $add($folder, $day);
+            }
+        }
+        $args = ['account' => self::A, 'all_folders' => true, 'since' => '2000-01-01', 'subject' => 'berall'];
+        $r = $this->call('list_messages', $args);
+        $this->assertSame(['Überall 5', 'Überall 4', 'Überall 3', 'Überall 2', 'Überall 1'], array_column($r['messages'], 'subject'));
+        $this->assertSame(['Archiv', 'INBOX', 'Sent', 'Archiv', 'INBOX'], array_column($r['messages'], 'folder'));
+        $this->assertSame(5, $r['total_matches']);
+        $this->assertFalse($r['has_more']);
+        $this->assertArrayNotHasKey('skipped_folders', $r);
+
+        $paged = [];
+        for ($offset = 0; $offset < 5; $offset += 2) {
+            $p = $this->call('list_messages', $args + ['limit' => 2, 'offset' => $offset]);
+            $this->assertSame($offset < 4, $p['has_more']);
+            $paged = array_merge($paged, $p['messages']);
+        }
+        $this->assertSame($r['messages'], $paged);
+        $hit = $r['messages'][0];
+        $this->assertSame('Überall 5', $this->call('read_message', ['account' => self::A, 'folder' => $hit['folder'], 'uid' => $hit['uid']])['subject']);
+
+        $roles = array_column($this->call('list_folders', ['account' => self::A])['folders'], 'role', 'name');
+        $this->assertSame('junk', $roles['Spam']);
+        foreach ([['folder' => 'INBOX'], ['offset' => 300]] as $bad) {
+            try {
+                $this->call('list_messages', $args + $bad);
+                $this->fail('Accepted: ' . json_encode($bad));
+            } catch (UserError $e) {
+                $this->assertStringContainsString('all_folders', $e->getMessage());
+            }
+        }
+    }
+
+    public function testFolderNamesThatExistAreRefused(): void
+    {
+        $this->call('create_folder', ['account' => self::A, 'folder' => 'Doppelt']);
+        $this->call('create_folder', ['account' => self::A, 'folder' => 'Anders']);
+        foreach ([['create_folder', ['folder' => 'Doppelt']], ['rename_folder', ['folder' => 'Anders', 'new_name' => 'Doppelt']]] as [$tool, $args]) {
+            try {
+                $this->call($tool, ['account' => self::A] + $args);
+                $this->fail($tool . ' accepted an existing name');
+            } catch (UserError $e) {
+                $this->assertStringContainsString('exists already', $e->getMessage());
+            }
+        }
+    }
+
+    public function testInvitationRoundTrip(): void
+    {
+        $event = ['start' => '2027-01-15T14:00', 'end' => '2027-01-15T15:30', 'timezone' => 'Europe/Zurich', 'location' => 'Büro, 2. Stock; links'];
+        $d = $this->call('save_draft', ['account' => self::A, 'to' => self::B, 'subject' => 'Kickoff, Teil 1', 'body' => 'Passt das?', 'event' => $event]);
+        $sent = $this->call('send_draft', ['account' => self::A, 'uid' => $d['uid']]);
+        $this->assertTrue($sent['sent'], json_encode($sent));
+
+        $uid = $this->waitInbox(self::B, 'Kickoff, Teil 1');
+        $m = $this->call('read_message', ['account' => self::B, 'uid' => $uid]);
+        $this->assertStringContainsString("Passt das?", $m['text']);
+        $this->assertStringContainsString('Wann: 2027-01-15 14:00–15:30 (Europe/Zurich)', $m['text']);
+        $this->assertStringContainsString('Wo: Büro, 2. Stock; links', $m['text']);
+        $this->assertSame(['REQUEST', 'Kickoff, Teil 1', '20270115T130000Z', '20270115T143000Z', 'Büro, 2. Stock; links', self::A],
+            [$m['invite']['method'], $m['invite']['summary'], $m['invite']['start'], $m['invite']['end'], $m['invite']['location'], $m['invite']['organizer']]);
+        $this->assertSame([self::B], array_column($m['invite']['attendees'], 'email'));
+        $this->assertSame(['invite.ics'], array_column($m['attachments'], 'name'));
+
+        $r = $this->call('respond_invite', ['account' => self::B, 'uid' => $uid, 'response' => 'accept', 'send' => true]);
+        $this->assertTrue($r['sent'], json_encode($r));
+        $answer = $this->call('read_message', ['account' => self::A, 'uid' => $this->waitInbox(self::A, 'Accepted: Kickoff')]);
+        $this->assertSame($m['invite']['uid'], $answer['invite']['uid']);
+        $this->assertSame('ACCEPTED', $answer['invite']['attendees'][0]['status']);
+    }
+
+    public function testInvitationChangeAndCancel(): void
+    {
+        $this->call('send_message', ['account' => self::A, 'to' => self::B, 'subject' => 'Planung', 'body' => 'Hallo',
+            'event' => ['start' => '2027-02-01T09:00', 'end' => '2027-02-01T10:00', 'timezone' => 'Europe/Zurich', 'location' => 'Bern']]);
+        $first = $this->call('read_message', ['account' => self::B, 'uid' => $this->waitInbox(self::B, 'Planung')])['invite'];
+        $sentUid = $this->call('list_messages', ['account' => self::A, 'folder' => 'Sent', 'subject' => 'Planung'])['messages'][0]['uid'];
+
+        $d = $this->call('update_invite', ['account' => self::A, 'uid' => $sentUid, 'start' => '2027-02-02T11:00', 'end' => '2027-02-02T12:00', 'body' => 'Neuer Termin']);
+        $this->assertTrue($d['saved_as_draft']);
+        $this->assertSame([self::B], $d['attendees']);
+        $this->assertTrue($this->call('send_draft', ['account' => self::A, 'uid' => $d['uid']])['sent']);
+        $msg = $this->call('read_message', ['account' => self::B, 'uid' => $this->waitInbox(self::B, 'ndert: Planung')]);
+        $new = $msg['invite'];
+        $this->assertStringContainsString('Wann: 2027-02-02 11:00–12:00 (Europe/Zurich)', $msg['text']);
+        $this->assertSame([$first['uid'], 'REQUEST', 'Planung', '20270202T100000Z', 'Bern'], [$new['uid'], $new['method'], $new['summary'], $new['start'], $new['location']]);
+        $this->assertGreaterThan($first['sequence'], $new['sequence']);
+
+        // From the first version again: the number must still go up, or calendars ignore the message.
+        sleep(1);
+        $r = $this->call('update_invite', ['account' => self::A, 'uid' => $sentUid, 'cancel' => true, 'send' => true]);
+        $this->assertTrue($r['sent'], json_encode($r));
+        $gone = $this->call('read_message', ['account' => self::B, 'uid' => $this->waitInbox(self::B, 'Abgesagt: Planung')])['invite'];
+        $this->assertSame([$first['uid'], 'CANCEL'], [$gone['uid'], $gone['method']]);
+        $this->assertGreaterThan($new['sequence'], $gone['sequence']);
+
+        $cancelled = $this->call('list_messages', ['account' => self::A, 'folder' => 'Sent', 'subject' => 'Abgesagt: Planung'])['messages'][0]['uid'];
+        foreach ([['uid' => $cancelled, 'location' => 'Thun'], ['uid' => $sentUid], ['uid' => $sentUid, 'cancel' => true, 'location' => 'Thun'],
+                  ['uid' => $sentUid, 'start' => '2027-02-02T11:00'], ['uid' => $sentUid, 'start' => '2027-02-02', 'end' => '2027-02-03T10:00']] as $bad) {
+            try {
+                $this->call('update_invite', ['account' => self::A] + $bad);
+                $this->fail('Accepted: ' . json_encode($bad));
+            } catch (UserError $e) {
+                $this->addToAssertionCount(1);
+            }
+        }
+        $this->expectExceptionMessage('Only invitations sent from this account');
+        $inbox = $this->waitInbox(self::B, 'Planung');
+        $this->call('update_invite', ['account' => self::B, 'folder' => 'INBOX', 'uid' => $inbox, 'cancel' => true]);
+    }
+
     public function testInviteAcceptLocalizedReply(): void
     {
         $ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:test-" . bin2hex(random_bytes(4)) . "\r\n"

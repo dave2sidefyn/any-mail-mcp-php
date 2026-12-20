@@ -4,6 +4,19 @@ What changed for people who use or run any-mail-mcp. Format: [Keep a Changelog](
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-20
+
+### Added
+- Search across the whole mailbox: `list_messages` with `all_folders` covers every folder except Trash and Spam, and each result says which folder it is in.
+- Calendar invitations: `save_draft` and `send_message` accept an `event` (time, time zone, place). Recipients can accept or decline in their mail app. `update_invite` changes or cancels an invitation sent this way, for everyone invited.
+
+### Changed
+- All tools and parameters tell the AI more precisely what they do, when to use another tool instead, and what they return. `save_draft` now names `to` as required, which it always was.
+- `list_folders` marks the spam folder even when the server does not.
+
+### Fixed
+- Creating a folder that exists already, or renaming to such a name, gives a clear message instead of "Internal error".
+
 ## [1.3.0] - 2026-12-20
 
 ### Added
@@ -70,7 +83,8 @@ First public release.
 - Signature editor with logo and rotating variants.
 - Protection against hidden instructions in e-mails: approvals for new recipients, limits, and only visible text reaches the AI.
 
-[Unreleased]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.0.2...v1.1.0

@@ -18,9 +18,10 @@ final class Outbox
 
     /**
      * Normalizes compose arguments into a compose array (see Mime::build).
-     * @param array $args to, cc, bcc, subject, body, html, signature, attachments
+     * @param array $args to, cc, bcc, subject, body, html, signature, attachments, event
+     * @param ?array $event checked event (see Invite::event) when an invitation is changed or cancelled, instead of args event
      */
-    public function compose(array $acc, array $args, bool $requireTo = true): array
+    public function compose(array $acc, array $args, bool $requireTo = true, ?array $event = null): array
     {
         $c = [
             'to' => Mime::addressList($args['to'] ?? null, 'to'),
@@ -34,12 +35,33 @@ final class Outbox
         if ($requireTo && $c['to'] === []) {
             throw new UserError('At least one recipient (to) is required');
         }
+        if ($event !== null || isset($args['event'])) {
+            $c = $this->addEvent($acc, $c, $event ?? Invite::event($args['event']) + ['title' => $c['subject'], 'attendees' => array_merge($c['to'], $c['cc'])]);
+        }
         if ($c['body'] === '' && $c['html'] === null) {
             throw new UserError('body (or html) is required');
         }
         if (($args['signature'] ?? true) !== false) {
             $c = $this->signature->apply($acc, $c);
         }
+        return $c;
+    }
+
+    /** Turns the e-mail into a calendar invitation. Time and place also go into the text, so people without a calendar – and whoever approves it – see them. */
+    private function addEvent(array $acc, array $c, array $event): array
+    {
+        $lines = [I18n::t($acc['language'], 'event.when') . ': ' . $event['when']];
+        if ($event['location'] !== '') {
+            $lines[] = I18n::t($acc['language'], 'event.where') . ': ' . $event['location'];
+        }
+        if ($c['html'] !== null) {
+            $c['body'] = $c['body'] !== '' ? $c['body'] : Mime::htmlToText($c['html']);
+            $c['html'] .= '<p>' . nl2br(htmlspecialchars(implode("\n", $lines), ENT_QUOTES, 'UTF-8')) . '</p>';
+        }
+        $c['body'] = ltrim(rtrim($c['body']) . "\n\n" . implode("\n", $lines));
+        $c['calendar'] = Invite::build($event, $acc['email'], $acc['name']);
+        $c['calendar_method'] = $event['method'] ?? 'REQUEST';
+        $c['attachments'][] = ['name' => 'invite.ics', 'mime' => 'application/ics', 'data' => $c['calendar']];
         return $c;
     }
 

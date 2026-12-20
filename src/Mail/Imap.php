@@ -155,6 +155,26 @@ final class Imap
         return $matches !== [] && (!$unique || count($matches) === 1) ? $matches[0] : null;
     }
 
+    /** @return list<string> folders for a search across the mailbox: the "all mail" folder if there is one, else all but Trash and Spam */
+    public function searchableFolders(): array
+    {
+        $skip = [$this->specialFolder('trash'), $this->specialFolder('junk')];
+        $out = [];
+        foreach ($this->folders() as $f) {
+            $flags = array_map('strtolower', $f['flags']);
+            if (in_array('\\noselect', $flags, true)) {
+                continue;
+            }
+            if (in_array('\\all', $flags, true)) {
+                return [$f['name']];
+            }
+            if (!in_array($f['special'], ['trash', 'junk'], true) && !in_array($f['name'], $skip, true)) {
+                $out[] = $f['name'];
+            }
+        }
+        return $out;
+    }
+
     public function requireSpecial(string $kind): string
     {
         return $this->specialFolder($kind) ?? throw new UserError(
@@ -176,6 +196,7 @@ final class Imap
     public function createFolder(string $name): void
     {
         $this->assertValidName($name);
+        $this->assertFree($name);
         $this->mailbox()->folders()->create($name);
         $this->folderCache = null;
     }
@@ -183,6 +204,7 @@ final class Imap
     public function renameFolder(string $from, string $to): void
     {
         $this->assertValidName($to);
+        $this->assertFree($to);
         $this->folder($from)->move($to);
         $this->folderCache = null;
     }
@@ -191,6 +213,13 @@ final class Imap
     {
         $this->folder($name)->delete();
         $this->folderCache = null;
+    }
+
+    private function assertFree(string $name): void
+    {
+        if (in_array($name, array_column($this->folders(), 'name'), true)) {
+            throw new UserError('Folder "' . $name . '" exists already');
+        }
     }
 
     private function assertValidName(string $name): void
