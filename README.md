@@ -1,31 +1,47 @@
 # any-mail-mcp-php
 
-[![Any Mail MCP – PHP, Plesk & cPanel MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/dave2sidefyn/any-mail-mcp-php/badges/score.svg)](https://glama.ai/mcp/servers/dave2sidefyn/any-mail-mcp-php)
+[![Tests](https://github.com/dave2sidefyn/any-mail-mcp-php/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dave2sidefyn/any-mail-mcp-php/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/dave2sidefyn/any-mail-mcp-php)](https://github.com/dave2sidefyn/any-mail-mcp-php/releases/latest)
+[![PHP 8.2+](https://img.shields.io/badge/PHP-8.2%2B-777bb4)](#requirements)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Score on Glama](https://glama.ai/mcp/servers/dave2sidefyn/any-mail-mcp-php/badges/score.svg)](https://glama.ai/mcp/servers/dave2sidefyn/any-mail-mcp-php)
 
 **Your e-mail is self-hosted – in Plesk, cPanel or on your own server – and you want to use it with AI. any-mail-mcp connects it to Claude and ChatGPT.**
 
-Pure PHP: it runs on the same web hosting as your mailboxes. No Node, no Docker, no third-party service in between.
-
-Gmail and Outlook have ready-made AI connectors; self-hosted mailboxes don't. any-mail-mcp fills that gap with plain IMAP/SMTP, so it works with any standard mail server (Plesk, cPanel, DirectAdmin, ISPConfig, Mailcow, Postfix/Dovecot …). The big providers work too.
+Pure PHP: upload a ZIP to the web hosting you already have, and paste one URL into Claude or ChatGPT. No Node, no Docker, no third-party service in between. It speaks plain IMAP/SMTP, so it works with any standard mail server.
 
 <p align="center"><img src="assets/how-it-works.svg" alt="Claude or ChatGPT talks to any-mail-mcp on your web space, which reads and writes mail in your mailboxes over IMAP and SMTP." width="720"></p>
 
-<p align="center"><img src="docs/screenshots/overview.png" alt="Overview: your mailboxes with unread counts and who may use them, other mailboxes on the site (owners only, no content), the connector URL" width="760"></p>
+## Highlights
 
-## What it does
+| | any-mail-mcp | E-mail MCP server on your computer |
+|---|---|---|
+| **Runs on** | your web hosting, always on | usually each person's computer |
+| **Set up** | in the browser; mail servers are detected | usually a config file or command line |
+| **Works in** | any app that accepts a connector URL, also on the web and phone | apps on that computer |
+| **Teams** | own login per person, shared mailboxes with access levels | usually one person |
+| **Mail passwords** | encrypted on your server, never shown to the AI | on each computer |
+| **Sending** | drafts first; new recipients wait for a person's approval | depends on the server |
+| **Hidden instructions in e-mails** | hidden text removed, content marked as data | depends on the server |
+| **Control** | activity log and statistics in the admin area | depends on the server |
 
-- Remote MCP server with OAuth 2.1 (dynamic client registration) – add it in claude.ai or ChatGPT by pasting one URL
-- Any IMAP/SMTP mail server – built for self-hosted and web-hosting mail
-- Multiple mailboxes per installation (info@, support@, personal …), one connector URL for all, permissions and signature per mailbox
-- Admin area: mailbox status with unread counts, activity log of everything the AI did, visual signature editor with logo upload and rotating variants (one picked at random per e-mail)
-- Statistics: actions per day, who uses it, which apps and mailboxes, what the AI does (counts only, 12 months; details for your own use and the mailboxes you own)
-- Teams: everyone signs in with their own login and connects their own Claude/ChatGPT; invitation links instead of shared passwords; personal signatures per mailbox
-- Mailbox owners: whoever adds a mailbox owns it and shares it read only, read and drafts, or fully; admins see that other mailboxes exist, never their content; optionally everyone may add mailboxes of their own
-- Read, search (one folder or all), threads, flags, folders, drafts, send/reply/forward with attachments, calendar invitations (send, change, cancel, answer), signatures
-- Safe by default: drafts instead of sending, every write permission switchable, approvals for e-mails to new recipients, action log (details below)
-- Setup in the browser: upload the ZIP, open the site, enter your mail address – servers are detected automatically
+Want local extras such as desktop notifications? Then a server on your own computer fits better.
+
+## Contents
+
+[What you can ask](#what-you-can-ask) · [Screenshots](#screenshots) · [Install](#install) · [Connect](#connect-your-ai-app) · [Tools](#tools) · [Mail servers](#mail-servers) · [Security](#security) · [Update](#update) · [Troubleshooting](#troubleshooting) · [Development](#development)
+
+## What you can ask
+
+- "What came in since yesterday that needs an answer from me?"
+- "Find the contract from Meier AG, whatever folder it is in, and summarize the PDF."
+- "Draft a reply to Anna: Tuesday works, and attach the offer from last week."
+- "Invite Tom and Lisa on Friday from 2 to 3 pm, at our office." – and later: "Move it to Monday, same time."
+- "Move all newsletters of this month to the folder Newsletter."
 
 ## Screenshots
+
+<p align="center"><img src="docs/screenshots/overview.png" alt="Overview: your mailboxes with unread counts and who may use them, other mailboxes on the site (owners only, no content), the connector URL" width="760"></p>
 
 <table>
 <tr>
@@ -40,24 +56,113 @@ Gmail and Outlook have ready-made AI connectors; self-hosted mailboxes don't. an
 
 <sub>Demo data: Acme Studio and all names and addresses are made up.</sub>
 
-## Requirements
-
-PHP 8.2+ with `openssl`, `mbstring`, `json`, `sodium`, `iconv`; optional `curl`, `gd`, `zip`, `dom`. No `ext-imap` needed. HTTPS.
-
 ## Install
 
-1. Create a (sub)domain, e.g. `mail-ai.example.com`, with HTTPS (Let's Encrypt) and **PHP 8.2 or newer switched on**.
-   Plesk: new subdomains can start with PHP off – *Websites & Domains → the subdomain → PHP → "PHP support"*. If you see PHP source code instead of a page, PHP is off.
-2. Download `any-mail-mcp.zip` from the [latest release](https://github.com/dave2sidefyn/any-mail-mcp-php/releases/latest) (it includes all dependencies), upload it and extract it so that `index.php` sits in the document root (Plesk: set the document root to `<subdomain>/any-mail-mcp` and extract the ZIP in `<subdomain>/`).
-   nginx without Apache behind it: see [docs/nginx.md](docs/nginx.md).
-3. Open the site within one hour: it runs a server check, creates your admin account and helps you add your mailbox. Invite your team later under People.
-4. Copy the connector URL shown in the admin area into Claude (Settings → Connectors) or ChatGPT.
+### Requirements
 
-With shell access you can also run `composer create-project --no-dev dave2sidefyn/any-mail-mcp-php mail-ai` and point the document root at the new folder.
+PHP 8.2+ with `openssl`, `mbstring`, `json`, `sodium`, `iconv`, and HTTPS. Optional: `curl`, `gd`, `zip`, `dom`. No `ext-imap` needed.
 
-**Update:** admins see a notice in the admin area when a new release is out and install it with one click: the release is downloaded from GitHub, its checksum compared, and the files replaced; if the new version does not start, the previous one is put back. Your settings live in a separate data folder (`<app>-data` next to the app) and stay untouched. One click needs the PHP extension `zip` and a PHP that may write to the app folder; otherwise – and for versions up to 1.2.0 – download the new ZIP and extract it over the old one (replace existing files). What changed: [CHANGELOG.md](CHANGELOG.md). The installation asks GitHub for the latest release once a day; switch that off under *Updates*, or for a whole server with `ANY_MAIL_MCP_NO_UPDATE_CHECK=1`. To get an e-mail as well, watch this repository's releases.
+### Steps
 
-**ChatGPT says "Couldn't discover OAuth settings"?** Many hosters' firewalls (ModSecurity bot lists) block the user agent `aiohttp`, which ChatGPT uses only for its automatic setup. Open *Connections → Set it up by hand* in the admin area, paste ChatGPT's callback URL and copy the values into ChatGPT's *OAuth advanced settings* – the connector then works normally. Or ask your hoster to allow `aiohttp` for this (sub)domain.
+1. **Create a subdomain**, e.g. `mail-ai.example.com`, with HTTPS (Let's Encrypt) and PHP 8.2 or newer.
+2. **Upload** `any-mail-mcp.zip` from the [latest release](https://github.com/dave2sidefyn/any-mail-mcp-php/releases/latest) and extract it, so that `index.php` sits in the document root. All dependencies are included.
+3. **Open the site within one hour.** It checks the server, creates your admin account and helps you add your mailbox: enter address and password, the servers are found automatically.
+
+<details>
+<summary>Plesk, nginx, Composer</summary>
+
+- **Plesk:** set the document root to `<subdomain>/any-mail-mcp` and extract the ZIP in `<subdomain>/`. New subdomains can start with PHP off: *Websites & Domains → the subdomain → PHP → "PHP support"*. If you see PHP source code instead of a page, PHP is off.
+- **nginx without Apache behind it:** see [docs/nginx.md](docs/nginx.md).
+- **Composer:** `composer create-project --no-dev dave2sidefyn/any-mail-mcp-php mail-ai`, then point the document root at the new folder.
+- **Command line:** `php bin/amm set-password`, `php bin/amm add-account`, `php bin/amm test <email>`.
+
+</details>
+
+## Connect your AI app
+
+Copy the connector URL from the admin area. It looks like `https://mail-ai.example.com/mcp`.
+
+| App | Where to paste it |
+|---|---|
+| **Claude** (web, desktop, phone) | Customize → Connectors → + Add → Add custom connector; then it also works on your phone |
+| **Claude Code** | `claude mcp add --transport http mail https://mail-ai.example.com/mcp`, then `/mcp` to sign in |
+| **ChatGPT** | Plugins → + → Add custom MCP server, with OAuth. Not there? Switch on developer mode under Settings → Apps → Advanced settings |
+| **Scripts, n8n** | create an access token under *Connections* and send it as `Authorization: Bearer <token>` |
+
+Then sign in with your any-mail-mcp login. One URL covers all your mailboxes. Colleagues you invite under *People* use the same URL with their own login and see only their mailboxes.
+
+## Tools
+
+The AI sees 19 tools. What it may use depends on the permissions of each mailbox.
+
+| Tool | What it does |
+|---|---|
+| **Read** | |
+| `list_accounts` | Mailboxes you can use, and what is allowed in each |
+| `list_folders` | Folders with their role and, on request, unread counts |
+| `list_messages` | List or search, in one folder or all of them |
+| `read_message` | One e-mail with attachment list and invitation details |
+| `get_thread` | The whole conversation, including your own answers |
+| `get_attachment` | Text from PDF, Word, Excel and text files; pictures as images |
+| **Write** | |
+| `save_draft` | New draft or calendar invitation, or a new version of a draft |
+| `reply_message` | Answer in the same conversation, with the original quoted |
+| `forward_message` | Forward with attachments |
+| `send_draft` | Send a draft exactly as it is |
+| `send_message` | Send a new e-mail or calendar invitation right away |
+| `respond_invite` | Accept, decline or tentatively accept an invitation |
+| `update_invite` | Change or cancel an invitation you sent |
+| **Organize** | |
+| `set_flags` | Read/unread, flagged, answered |
+| `move_messages` | Move, archive, report spam or bring back |
+| `delete_messages` | To the trash, or for good after approval |
+| `create_folder`, `rename_folder`, `delete_folder` | Manage folders; only empty ones can be deleted |
+
+Replies and forwards are saved as drafts unless you ask to send them. Signatures are added automatically: per mailbox or per person, with logo and rotating variants.
+
+## Mail servers
+
+| | |
+|---|---|
+| **Self-hosted and web hosting** | Plesk, cPanel, DirectAdmin, ISPConfig, Mailcow, Postfix/Dovecot and any other standard IMAP/SMTP server |
+| **Big providers** | Gmail, iCloud, Yahoo, GMX and others with IMAP; most need an app password, and the setup tells you how to get one |
+
+**Outlook.com and Microsoft 365 often do not work:** the app signs in with a password, and Microsoft has switched that off for personal accounts and many companies.
+
+## Security
+
+**Your data stays on your server.** E-mails are not stored; they only pass from your mail server to the AI app you connected. Settings, mail passwords, waiting e-mails and the activity log are encrypted.
+
+- **You decide what the AI may do:** send, move, delete and folders are separate permissions per mailbox. Mailboxes are shared read only, with drafts, or fully.
+- **Approvals:** e-mails to new recipients, many e-mails per hour, bulk moves and permanent deletion wait until a person approves them.
+- **Protection against hidden instructions:** invisible text is removed before the AI reads an e-mail, and everything a sender wrote is marked as data.
+- **Activity log:** everything the AI did, per mailbox and person, for 90 days.
+- **Sign-in** with OAuth 2.1; every connection can be ended at any time.
+
+These rules are enforced by the server, whatever the AI is told. Keep the **recovery key** from the admin area in a password manager: without it and the key file, nobody can read the stored settings again.
+
+All details: [docs/security.md](docs/security.md). Report a vulnerability: [SECURITY.md](SECURITY.md).
+
+## Update
+
+Admins see a notice when a new version is out and install it with one click under *Updates*. The download is checked against GitHub's checksum, and the previous version is put back if the new one does not start. Your settings live in a separate folder (`<app>-data` next to the app) and stay untouched. What changed: [CHANGELOG.md](CHANGELOG.md).
+
+**By hand** – for versions up to 1.2.0, without the PHP extension `zip`, or when PHP may not write to the app folder: download the new ZIP and extract it over the old one.
+
+The installation asks GitHub for the latest release once a day. Switch that off under *Updates*, or for a whole server with `ANY_MAIL_MCP_NO_UPDATE_CHECK=1`.
+
+## Troubleshooting
+
+| Problem | Solution |
+|---|---|
+| You see PHP code instead of a page | PHP is off for this subdomain; switch it on in the hosting panel |
+| Setup says "locked" | Delete `admin.php` in the data folder and reload |
+| Mailbox: "authentication failed" | Wrong password, or the provider needs an app password |
+| Mailbox: "Cannot connect" | Try the server name your host shows in the mail settings; some hosts block port 465/587 |
+| Claude says the connector failed | The URL must end with `/mcp`, use HTTPS on the normal port and be reachable from the internet |
+| ChatGPT: "Couldn't discover OAuth settings" | The hoster's firewall blocks the user agent `aiohttp`, which ChatGPT uses for its automatic setup. Open *Connections → Set it up by hand*, or ask the hoster to allow it |
+
+More help is in the app itself, under *Help*.
 
 ## Development
 
@@ -69,34 +174,11 @@ docker run -d --name amm-greenmail -p 3465:3465 -p 3993:3993 \
 vendor/bin/phpunit
 ```
 
-With shell access an installation can also be configured from the command line: `php bin/amm set-password`, `php bin/amm add-account`, `php bin/amm test <email>`.
-
-## Security
-
-**Your data stays on your server.** E-mails are not stored – any-mail-mcp passes them between your mail server and the AI. What it does keep is encrypted with libsodium, with the key in its own file (`secret.key.php`): the settings with people, logins and mailboxes, mail passwords, e-mails waiting for approval (until they are sent or discarded, 7 days at most), the activity log (subjects and recipients, 90 days) and the addresses each mailbox wrote to. A leaked data file, or a backup without the key file, reveals none of it. As with any self-hosted software, whoever administers the server – you or your hosting provider, who also runs your mailboxes – has technical access.
-
-**Keep the recovery key.** The admin area asks an admin to save the recovery key (the same key, written as 52 letters and digits) in a password manager. If `secret.key.php` is ever lost, the site asks for it and everything is back; without either, nobody can read the data – a fresh installation is the only way forward. There is deliberately no reset by e-mail: the server would have to keep the key where it could send it. Server backups should include the data folder; keep the recovery key apart from them.
-
-- Apps connect with OAuth 2.1 (PKCE S256, rotating refresh tokens); only Claude, ChatGPT and localhost may register. Tokens are stored hashed.
-- Each person signs in with their own login; Claude only ever sees that person's mailboxes. Removing a person or changing a password signs out all their apps.
-- Mailboxes have owners. Only they open a mailbox's settings, give access, and see its activity log, statistics and held-back e-mails; being admin of the installation is not enough.
-- A changed IMAP/SMTP server needs the mailbox password typed again, so a stored password cannot be redirected to another server.
-- A password reset link comes from an admin, so using one pauses that person's mailboxes (and their activity and approvals) until an owner gives access back – an admin cannot get in by resetting someone's password.
-- When people who are not admins may add mailboxes (off by default, *People → Own mailboxes*), their mail servers and autoconfig lookups must resolve to public addresses, so nobody can probe the server's own network. Adding is limited per person (number of mailboxes, 10 attempts per hour), and so are look-ups of people when sharing.
-- Login passwords use `password_hash`.
-- Failed sign-ins are limited per address (5 / 15 min) and per login (20 / 15 min) – no global lock anyone could trigger.
-- Admin pages: CSRF tokens, HttpOnly + SameSite=Strict cookies (signed out after 8 h idle, 7 days at most), no JavaScript, strict CSP, HSTS, no framing.
-- The data folder moves outside the web root by itself (`<app>-data` next to the app) whenever the hosting allows it; otherwise it stays protected by `.htaccess` and PHP guards, and admins see a hint.
-- The site address is pinned on the first admin sign-in, so links never depend on the request's Host header.
-- Protection against hidden instructions in e-mails (prompt injection), enforced by the server:
-  - **Approvals:** e-mails to recipients the mailbox never wrote to wait until a person clicks "Send" (per mailbox: new recipients / always / never; trusted addresses and domains). The approved e-mail is sent exactly as shown, and only if the person who asked may still send.
-  - **Limits:** more than N e-mails per hour, moving or deleting many messages at once, and permanent deletion wait for approval.
-  - **Only what a reader sees:** hidden HTML (display:none, tiny or white text, off-screen), a differing plain-text version and invisible Unicode characters are removed before the AI reads an e-mail; the AI gets a warning when something was hidden.
-  - **Marked content:** e-mail and attachment text reaches the AI between random markers that a sender cannot fake, labelled as data, not instructions.
+The tests run against a local GreenMail mail server. Plans: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome – see [CONTRIBUTING.md](CONTRIBUTING.md). Security problems: [SECURITY.md](SECURITY.md).
+Bug reports, ideas and pull requests are welcome – see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Help with setup
 

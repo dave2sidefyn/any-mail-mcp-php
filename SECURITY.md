@@ -8,4 +8,4 @@ or by e-mail to info@sidefyn.ch. We confirm within a few working days and publis
 
 Supported: the latest release.
 
-How the app protects mailboxes (encrypted passwords, OAuth, approvals, prompt-injection protection) is described in the README under *Security*.
+How the app protects mailboxes (encrypted passwords, OAuth, approvals, prompt-injection protection) is described in [docs/security.md](docs/security.md).
