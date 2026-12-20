@@ -49,38 +49,54 @@ final class Tools
 
     public function list(): array
     {
-        $s = fn (string $d = '') => ['type' => 'string'] + ($d !== '' ? ['description' => $d] : []);
-        $i = fn (string $d = '') => ['type' => 'integer', 'minimum' => 1] + ($d !== '' ? ['description' => $d] : []);
-        $b = fn (string $d = '') => ['type' => 'boolean'] + ($d !== '' ? ['description' => $d] : []);
+        $s = fn (string $d) => ['type' => 'string', 'description' => $d];
+        $i = fn (string $d) => ['type' => 'integer', 'minimum' => 1, 'description' => $d];
+        $b = fn (string $d) => ['type' => 'boolean', 'description' => $d];
         $acc = ['account' => $s('Account e-mail address from list_accounts')];
-        $fld = ['folder' => $s('Folder name from list_folders, default INBOX; Sent, Drafts, Trash and Spam resolve by role only when no exact folder exists')];
+        $fld = ['folder' => $s('Folder the message is in: a name from list_folders, default INBOX. Sent, Drafts, Trash and Spam also work when the real name differs (e.g. INBOX.Sent)')];
+        $uid = ['uid' => $i('Message UID from list_messages or get_thread; only valid in its own folder')];
         $uids = [
-            'uid' => $i('Message UID'),
-            'uids' => ['type' => 'array', 'items' => ['type' => 'integer', 'minimum' => 1], 'minItems' => 1, 'maxItems' => 100, 'description' => 'Several UIDs (max 100), instead of uid'],
+            'uid' => $i('UID of one message from list_messages; give either uid or uids'),
+            'uids' => ['type' => 'array', 'items' => ['type' => 'integer', 'minimum' => 1], 'minItems' => 1, 'maxItems' => 100,
+                'description' => 'UIDs of several messages in the same folder (max 100); give either uid or uids'],
         ];
         $attachments = ['type' => 'array', 'maxItems' => Mime::MAX_ATTACHMENTS,
             'description' => 'Files to attach (max ' . Mime::MAX_ATTACHMENTS . ', ' . (Mime::MAX_ATTACHMENT_BYTES / 1e6) . ' MB total). Each item is ONE of: '
-                . '{filename, content_text} for text you write (CSV, TXT, ICS, MD ...); {filename, content_base64} for binary data; '
-                . '{uid, section, folder?, account?, filename?} to re-attach a file from an existing message (section from read_message). mime_type is optional.',
+                . '{filename, content_text} for text you write (CSV, TXT, MD ...); {filename, content_base64} for binary data; '
+                . '{uid, section, folder?, account?, filename?} to re-attach a file from an existing message.',
             'items' => ['type' => 'object', 'additionalProperties' => false, 'properties' => [
-                'filename' => $s(), 'content_text' => $s(), 'content_base64' => $s(), 'mime_type' => $s(),
-                'uid' => $i(), 'section' => $s(), 'folder' => $s(), 'account' => $s(),
+                'filename' => $s('File name with extension; optional when re-attaching'), 'content_text' => $s('File content as text'),
+                'content_base64' => $s('File content as base64'), 'mime_type' => $s('Optional, guessed from the file name'),
+                'uid' => $i('UID of the message that has the file'), 'section' => $s('Section of the file from read_message'),
+                'folder' => $s('Folder of that message, default INBOX'), 'account' => $s('Account of that message, default this account'),
             ]]];
+        $cc = $s('Comma-separated addresses that get a visible copy');
+        $bcc = $s('Comma-separated addresses that get a hidden copy');
+        $signature = $b('Append the account signature, if one is configured (default true)');
         $compose = [
-            'to' => $s('Comma-separated addresses'), 'cc' => $s('Comma-separated addresses'), 'bcc' => $s('Comma-separated addresses'),
-            'subject' => $s(), 'body' => $s('Plain-text body'),
+            'to' => $s('Comma-separated addresses'), 'cc' => $cc, 'bcc' => $bcc,
+            'subject' => $s('Subject, one line'), 'body' => $s('Plain-text body without a signature. Required unless html or event is given'),
             'html' => $s('Optional HTML body; the message then has a text and an HTML version'),
-            'signature' => $b('Append the account signature, if configured (default true)'),
+            'signature' => $signature,
             'attachments' => $attachments,
+            'event' => ['type' => 'object', 'additionalProperties' => false, 'required' => ['start', 'end'],
+                'description' => 'Makes the e-mail a calendar invitation: to and cc are the attendees, subject is the title, this account is the organizer. Time and place are added to the text. It is not entered in the organizer\'s own calendar',
+                'properties' => [
+                    'start' => $s('Local time YYYY-MM-DDTHH:MM, or YYYY-MM-DD for all-day'),
+                    'end' => $s('Same format as start; for all-day events the last day'),
+                    'timezone' => $s('IANA time zone of start and end, e.g. Europe/Zurich; required unless all-day'),
+                    'location' => $s('Place or meeting link'),
+                ]],
         ];
         $filters = [
+            'all_folders' => $b('Search every folder except Trash and Spam, instead of folder (slower)'),
             'from' => $s('Sender contains'), 'to' => $s('Recipient contains'), 'cc' => $s('Cc contains'),
             'subject' => $s('Subject contains'), 'text' => $s('Headers or body contain'), 'body' => $s('Body contains'),
             'since' => $s('On or after date, YYYY-MM-DD'), 'before' => $s('Before date, YYYY-MM-DD'),
             'unseen' => $b('true = only unread, false = only read'), 'flagged' => $b('true = only flagged, false = only unflagged'),
             'answered' => $b('true = only answered, false = only unanswered'),
             'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'description' => 'Max results, 1–100, default 20'],
-            'offset' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Skip this many of the newest matches (paging)'],
+            'offset' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Skip this many of the newest matches (paging), default 0'],
         ];
         $send = ['send' => $b('true = send now (only after the user approved the final text); default false = save as draft')];
         $ro = ['readOnlyHint' => true, 'openWorldHint' => true];
@@ -88,48 +104,74 @@ final class Tools
         $danger = ['readOnlyHint' => false, 'destructiveHint' => true, 'openWorldHint' => true];
 
         $t = [
-            ['list_accounts', 'List the configured mailboxes and what you may do in each: access read (only reading), drafts (also drafts and flags) or full, and send, move, delete, folders.', [], [], $ro + ['openWorldHint' => false]],
-            ['list_folders', 'List the folders of a mailbox, with roles (sent, drafts, trash). with_counts adds total and unread counts.',
-                $acc + ['with_counts' => $b('Include message and unread counts (slower)')], ['account'], $ro],
-            ['list_messages', 'List or search messages in a folder, newest first, with optional filters (sender, subject, text, dates, unread, flagged) and paging (limit 1–100, default 20).' . self::UNTRUSTED,
+            ['list_accounts', 'List the mailboxes this user can use and what is allowed in each: access read (only reading), drafts (also drafts and flags) or full, plus send, move, delete and folders. '
+                . 'Call it first: every other tool needs an account address from here, and a tool fails when the mailbox does not allow the action.',
+                [], [], ['openWorldHint' => false] + $ro],
+            ['list_folders', 'List all folders of a mailbox by full name, with the role where known (sent, drafts, trash, junk, archive). '
+                . 'Use it to get exact names before you move messages or manage folders. Not needed for INBOX, Sent, Drafts, Trash and Spam, which the message tools find themselves. To see messages use list_messages.',
+                $acc + ['with_counts' => $b('Add total and unread counts per folder (slower, default false)')], ['account'], $ro],
+            ['list_messages', 'List or search messages in one folder, or in all folders with all_folders, newest first. Filters are combined with AND; paging with limit (1–100, default 20) and offset. '
+                . 'Returns summaries (uid, subject, from, to, date, flags, size) plus total_matches and has_more, never the text: use read_message for one message and get_thread for a conversation. '
+                . 'With all_folders each result names its folder; pass that folder on together with the uid.' . self::UNTRUSTED,
                 $acc + $fld + $filters, ['account'], $ro],
-            ['read_message', 'Read a message: headers, text, attachment list (with sections for get_attachment) and calendar invitation details. Does not mark it read unless mark_seen is true.' . self::UNTRUSTED,
-                $acc + $fld + ['uid' => $i(), 'mark_seen' => $b('Mark the message as read'), 'include_html' => $b('Also return the raw HTML body')], ['account', 'uid'], $ro],
-            ['get_thread', 'Show the whole conversation of a message (this folder, INBOX and Sent), oldest first.' . self::UNTRUSTED,
-                $acc + $fld + ['uid' => $i(), 'include_bodies' => $b('Include message texts (truncated)')], ['account', 'uid'], $ro],
-            ['get_attachment', 'Read an attachment: text from PDF, DOCX, XLSX, CSV, TXT and similar; JPEG/PNG/GIF/WebP as an image (large photos are downscaled). format: auto (default), text, image or base64.' . self::UNTRUSTED,
-                $acc + $fld + ['uid' => $i(), 'section' => $s('MIME section from read_message attachments'), 'format' => ['type' => 'string', 'enum' => ['auto', 'text', 'image', 'base64']]],
+            ['read_message', 'Read one message in full: headers, text, attachment list (with sections for get_attachment) and calendar invitation details (answer with respond_invite). '
+                . 'Find the uid with list_messages; for the whole conversation use get_thread. Does not mark it read unless mark_seen is true.' . self::UNTRUSTED,
+                $acc + $fld + $uid + ['mark_seen' => $b('Mark the message as read (default false)'), 'include_html' => $b('Also return the raw HTML body (default false)')], ['account', 'uid'], $ro],
+            ['get_thread', 'Show the conversation a message belongs to, merged from its folder, INBOX and Sent into one list, oldest first. Use it to see what was already said before you answer; for one message use read_message. '
+                . 'Returns a summary with folder and uid per message; messages moved to other folders are missing.' . self::UNTRUSTED,
+                $acc + $fld + $uid + ['include_bodies' => $b('Add the text (first 8000 characters) and attachment list of each message (default false)')], ['account', 'uid'], $ro],
+            ['get_attachment', 'Open one attachment of a message: text from PDF, DOCX, XLSX, CSV, TXT and similar; JPEG/PNG/GIF/WebP as an image (large photos are downscaled). '
+                . 'Call read_message first, which lists the attachments and their sections; it already contains the message text. To pass a file on, use the attachments parameter of the sending tools or forward_message instead of downloading it. '
+                . 'Long text is cut and marked truncated.' . self::UNTRUSTED,
+                $acc + $fld + $uid + ['section' => $s('Section of the attachment from read_message, e.g. 2'),
+                    'format' => ['type' => 'string', 'enum' => ['auto', 'text', 'image', 'base64'], 'description' => 'auto (default) = image for pictures, otherwise text; base64 = raw file, max 5 MB']],
                 ['account', 'uid', 'section'], $ro],
-            ['set_flags', 'Mark messages read/unread, flagged/unflagged or answered.',
-                $acc + $fld + $uids + ['seen' => $b('true = read, false = unread'), 'flagged' => $b('true = flag, false = unflag'), 'answered' => $b()], ['account'], $write + ['idempotentHint' => true]],
-            ['move_messages', 'Move messages to another folder of the same mailbox. They get new UIDs there.' . self::APPROVAL,
-                $acc + $fld + $uids + ['target_folder' => $s()], ['account', 'target_folder'], $write],
-            ['delete_messages', 'Move messages to the trash. Messages already in the trash, or with permanent true, are deleted for good.' . self::APPROVAL,
-                $acc + $fld + $uids + ['permanent' => $b('Delete for good instead of moving to the trash')], ['account'], $danger],
-            ['save_draft', 'Save a new message as a draft. To answer an e-mail use reply_message instead, which keeps the conversation together. '
-                . 'replace_uid replaces an existing draft (to edit it): a reply stays in its conversation, but the text is replaced completely, so include the quoted original if it should stay.',
-                $acc + $compose + ['replace_uid' => $i('UID of an existing draft in the drafts folder to replace')], ['account', 'subject'], $write],
-            ['send_draft', 'Send an existing draft unchanged and remove it from the drafts folder. Only after the user approved it.' . self::APPROVAL,
-                $acc + ['uid' => $i('Draft UID'), 'folder' => $s('Drafts folder, default the account drafts folder')], ['account', 'uid'], $danger],
-            ['send_message', 'Send a new message. Only after the user approved recipients and text; otherwise use save_draft. To answer an e-mail use reply_message.' . self::APPROVAL,
+            ['set_flags', 'Mark messages as read or unread, flagged or unflagged, answered or not answered. Several flags can change in one call; at least one is required, and flags you leave out stay as they are. '
+                . 'Messages stay in their folder and nobody is notified: to file them use move_messages, to remove them delete_messages. Not needed after reply_message, or to read a message as read (read_message has mark_seen). '
+                . 'Returns the number of messages and the flags set; an unknown uid is an error and nothing changes.',
+                $acc + $fld + $uids + ['seen' => $b('true = read, false = unread'), 'flagged' => $b('true = flag (star), false = remove the flag'),
+                    'answered' => $b('true = mark as answered, false = remove the mark')], ['account'], $write + ['idempotentHint' => true]],
+            ['move_messages', 'Move messages to another existing folder of the same mailbox, e.g. to archive them. target_folder Spam reports junk, INBOX brings a message back from Spam or Trash. '
+                . 'To delete use delete_messages; for a new folder call create_folder first. Messages get new UIDs in the target folder, so list it again before further steps.' . self::APPROVAL,
+                $acc + $fld + $uids + ['target_folder' => $s('Existing folder to move to: a name from list_folders, or Trash, Spam, Sent, Drafts')], ['account', 'target_folder'], $write],
+            ['delete_messages', 'Move messages to the trash, from where move_messages can bring them back. Messages already in the trash, or with permanent true, are deleted for good. '
+                . 'To file messages or report spam use move_messages.' . self::APPROVAL,
+                $acc + $fld + $uids + ['permanent' => $b('Delete for good instead of moving to the trash (default false)')], ['account'], $danger],
+            ['save_draft', 'Save a new e-mail, or with event a calendar invitation, in the drafts folder without sending it. Use it whenever the user has not approved the text yet; send it later with send_draft. '
+                . 'To answer or forward an e-mail use reply_message or forward_message, which keep the conversation and attachments. Returns the uid of the draft. '
+                . 'To edit a draft, pass its uid as replace_uid with the complete new content: the old draft is deleted, a reply stays in its conversation, and quoted text, attachments and event must be given again.',
+                $acc + $compose + ['replace_uid' => $i('UID of the draft to replace, in the drafts folder')], ['account', 'to', 'subject'], $write],
+            ['send_draft', 'Send an existing draft unchanged and remove it from the drafts folder. Only after the user approved it. '
+                . 'To change it first, use save_draft with replace_uid; to send without a draft, use send_message.' . self::APPROVAL,
+                $acc + ['uid' => $i('UID of the draft, from save_draft, reply_message, forward_message or list_messages'), 'folder' => $s('Folder of the draft, default the drafts folder of the account')], ['account', 'uid'], $danger],
+            ['send_message', 'Send a new e-mail, or with event a calendar invitation, immediately. Only after the user approved recipients and text; otherwise use save_draft. '
+                . 'To send a saved draft use send_draft; to answer or forward an e-mail use reply_message or forward_message.' . self::APPROVAL,
                 $acc + $compose, ['account', 'to', 'subject'], $danger],
-            ['reply_message', 'Reply to a message: keeps the conversation (threading headers, subject) and quotes the original below. Saves a draft unless send is true.' . self::APPROVAL,
-                $acc + $fld + ['uid' => $i(), 'body' => $s(), 'html' => $s('Optional HTML body'), 'reply_all' => $b(), 'to' => $s('Override recipients'),
-                    'cc' => $s(), 'bcc' => $s(), 'quote_original' => $b('Quote the original message below the reply. Default true, but false when to, cc or bcc is given: then set true only if these people may see the conversation'), 'signature' => $b(), 'attachments' => $attachments] + $send,
+            ['reply_message', 'Answer an e-mail: goes to its sender, keeps the conversation (threading headers, subject) and quotes the original below. Saves a draft and returns its uid unless send is true. '
+                . 'For other people use forward_message, for a new topic save_draft, for calendar invitations respond_invite.' . self::APPROVAL,
+                $acc + $fld + $uid + ['body' => $s('Your answer as plain text, without quote and signature. Required unless html is given'), 'html' => $s('Optional HTML version of the answer'),
+                    'reply_all' => $b('Also answer the other To and Cc recipients, as Cc (default false); ignored when to or cc is given'), 'to' => $s('Comma-separated addresses instead of the sender'),
+                    'cc' => $cc, 'bcc' => $bcc, 'quote_original' => $b('Quote the original message below the reply. Default true, but false when to, cc or bcc is given: then set true only if these people may see the conversation'),
+                    'signature' => $signature, 'attachments' => $attachments] + $send,
                 ['account', 'uid'], $danger],
-            ['forward_message', 'Forward a message with its text and, by default, its attachments. Saves a draft unless send is true.' . self::APPROVAL,
-                $acc + $fld + ['uid' => $i(), 'to' => $s(), 'cc' => $s(), 'bcc' => $s(), 'body' => $s('Note above the forwarded message'), 'html' => $s(),
-                    'include_attachments' => $b('Include the original attachments (default true)'), 'signature' => $b(), 'attachments' => $attachments] + $send,
+            ['forward_message', 'Pass an e-mail on to other people, with its text and, by default, its attachments. Starts a new conversation. Saves a draft and returns its uid unless send is true. '
+                . 'To answer the sender use reply_message.' . self::APPROVAL,
+                $acc + $fld + $uid + ['to' => $s('Comma-separated addresses to forward to'), 'cc' => $cc, 'bcc' => $bcc, 'body' => $s('Optional note above the forwarded message'), 'html' => $s('Optional HTML version of the note'),
+                    'include_attachments' => $b('Include the original attachments (default true)'), 'signature' => $signature, 'attachments' => $attachments] + $send,
                 ['account', 'uid', 'to'], $danger],
-            ['respond_invite', 'Accept, decline or tentatively accept a calendar invitation; replies to the organizer with an iCalendar REPLY. Saves a draft unless send is true.',
-                $acc + $fld + ['uid' => $i(), 'response' => ['type' => 'string', 'enum' => ['accept', 'decline', 'tentative']], 'comment' => $s('Optional note to the organizer')] + $send,
+            ['respond_invite', 'Accept, decline or tentatively accept a calendar invitation that read_message shows as invite. The organizer gets an iCalendar REPLY, so their calendar shows the answer; reply_message would only send text. '
+                . 'Saves a draft unless send is true. Does not add the event to the user\'s own calendar. To invite others use event in save_draft or send_message.' . self::APPROVAL,
+                $acc + $fld + $uid + ['response' => ['type' => 'string', 'enum' => ['accept', 'decline', 'tentative'], 'description' => 'The answer'], 'comment' => $s('Optional note to the organizer')] + $send,
                 ['account', 'uid', 'response'], $danger],
-            ['create_folder', 'Create a folder. Use the full name with the server\'s separator, as shown by list_folders (e.g. INBOX.Clients or Clients/2026).',
-                $acc + ['folder' => $s('Full folder name')], ['account', 'folder'], $write],
-            ['rename_folder', 'Rename or move a folder (not INBOX, Sent, Drafts or Trash).',
-                $acc + ['folder' => $s('Current full name'), 'new_name' => $s('New full name')], ['account', 'folder', 'new_name'], $write],
-            ['delete_folder', 'Delete an empty folder without subfolders (not INBOX, Sent, Drafts or Trash).',
-                $acc + ['folder' => $s('Full folder name')], ['account', 'folder'], $danger],
+            ['create_folder', 'Create an empty folder. For a subfolder give the full name with the server\'s separator, as list_folders shows it (e.g. INBOX.Clients or Clients/2026). '
+                . 'Fails when the folder exists already. To change an existing folder use rename_folder, to fill the new one move_messages.',
+                $acc + ['folder' => $s('Full name of the new folder')], ['account', 'folder'], $write],
+            ['rename_folder', 'Rename a folder, or move it under another one by giving a new full path (Clients → Archive/Clients). Its messages stay in it. '
+                . 'Not possible for INBOX, Sent, Drafts and Trash, or when new_name exists already. To move only messages use move_messages.',
+                $acc + ['folder' => $s('Current full name from list_folders'), 'new_name' => $s('New full name including parent folders, not only the last part')], ['account', 'folder', 'new_name'], $write],
+            ['delete_folder', 'Delete an empty folder for good. Fails when it still has messages or subfolders: move or delete those first with move_messages, delete_messages or delete_folder. '
+                . 'Not possible for INBOX, Sent, Drafts and Trash.',
+                $acc + ['folder' => $s('Exact full name from list_folders')], ['account', 'folder'], $danger],
         ];
         return array_map(fn ($x) => [
             'name' => $x[0],
@@ -193,7 +235,7 @@ final class Tools
 
         return match ($name) {
             'list_folders' => $m->listFolders($acc, $bool('with_counts') ?? false),
-            'list_messages' => $m->listMessages($acc, $folder, $this->filters($args), (int) ($args['limit'] ?? 20), (int) ($args['offset'] ?? 0)),
+            'list_messages' => $bool('all_folders') ? $this->searchAll($acc, $args) : $m->listMessages($acc, $folder, $this->filters($args), (int) ($args['limit'] ?? 20), (int) ($args['offset'] ?? 0)),
             'read_message' => $m->readMessage($acc, $folder, $args['uid'], $bool('mark_seen') ?? false, $bool('include_html') ?? false),
             'get_thread' => $m->getThread($acc, $folder, $args['uid'], $bool('include_bodies') ?? false),
             'get_attachment' => $m->getAttachment($acc, $folder, $args['uid'], (string) $args['section'], (string) ($args['format'] ?? 'auto')),
@@ -248,6 +290,14 @@ final class Tools
         return $send ? $this->outbox->sendMessage($acc, $c) : $this->outbox->saveDraft($acc, $c);
     }
 
+    private function searchAll(array $acc, array $args): array
+    {
+        if (isset($args['folder'])) {
+            throw new UserError('Give either folder or all_folders');
+        }
+        return $this->mail->searchAllFolders($acc, $this->filters($args), (int) ($args['limit'] ?? 20), (int) ($args['offset'] ?? 0));
+    }
+
     private function filters(array $a): array
     {
         $f = array_intersect_key($a, array_flip(['from', 'to', 'cc', 'subject', 'text', 'body', 'unseen', 'flagged', 'answered']));
@@ -284,6 +334,7 @@ final class Tools
             'string' => is_string($v) && strlen($v) <= (in_array($key, ['body', 'html', 'content_text', 'content_base64'], true) ? 25_000_000 : 10_000),
             'integer' => is_int($v),
             'boolean' => is_bool($v),
+            'object' => is_array($v) && ($v === [] || !array_is_list($v)),
             'array' => is_array($v) && array_is_list($v) && count($v) <= ($schema['maxItems'] ?? 1000)
                 && (($schema['items']['type'] ?? null) !== 'integer' || array_filter($v, fn ($x) => !is_int($x) || $x < 1) === []),
             default => true,

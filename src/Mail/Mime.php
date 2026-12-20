@@ -51,7 +51,7 @@ final class Mime
             'MIME-Version: 1.0',
         );
 
-        $part = self::textPart('plain', $body);
+        $parts = [self::textPart('plain', $body)];
         if ($html !== null) {
             if (!preg_match('~<html\b~i', $html)) {
                 $html = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>' . $html . '</body></html>';
@@ -69,9 +69,17 @@ final class Mime
                 }
                 $htmlPart = $p . '--' . $rel . "--\r\n";
             }
+            $parts[] = $htmlPart;
+        }
+        if (!empty($c['calendar'])) { // mail apps show the accept/decline buttons for this part
+            $parts[] = "Content-Type: text/calendar; method=REQUEST; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                . chunk_split(base64_encode($c['calendar']), 76, "\r\n");
+        }
+        $part = $parts[0];
+        if (count($parts) > 1) {
             $alt = self::boundary('alt');
             $part = 'Content-Type: multipart/alternative; boundary="' . $alt . "\"\r\n\r\n--" . $alt . "\r\n"
-                . $part . '--' . $alt . "\r\n" . $htmlPart . '--' . $alt . "--\r\n";
+                . implode('--' . $alt . "\r\n", $parts) . '--' . $alt . "--\r\n";
         }
 
         $atts = $c['attachments'] ?? [];

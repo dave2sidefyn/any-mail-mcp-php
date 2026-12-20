@@ -18,7 +18,7 @@ final class Outbox
 
     /**
      * Normalizes compose arguments into a compose array (see Mime::build).
-     * @param array $args to, cc, bcc, subject, body, html, signature, attachments
+     * @param array $args to, cc, bcc, subject, body, html, signature, attachments, event
      */
     public function compose(array $acc, array $args, bool $requireTo = true): array
     {
@@ -34,12 +34,33 @@ final class Outbox
         if ($requireTo && $c['to'] === []) {
             throw new UserError('At least one recipient (to) is required');
         }
+        if (isset($args['event'])) {
+            $c = $this->addEvent($acc, $c, $args['event']);
+        }
         if ($c['body'] === '' && $c['html'] === null) {
             throw new UserError('body (or html) is required');
         }
         if (($args['signature'] ?? true) !== false) {
             $c = $this->signature->apply($acc, $c);
         }
+        return $c;
+    }
+
+    /** Turns the e-mail into a calendar invitation. Time and place also go into the text, so people without a calendar – and whoever approves it – see them. */
+    private function addEvent(array $acc, array $c, array $args): array
+    {
+        $event = Invite::event($args);
+        $lines = [I18n::t($acc['language'], 'event.when') . ': ' . $event['when'] . (empty($args['timezone']) ? '' : ' (' . $args['timezone'] . ')')];
+        if ($event['location'] !== '') {
+            $lines[] = I18n::t($acc['language'], 'event.where') . ': ' . $event['location'];
+        }
+        if ($c['html'] !== null) {
+            $c['body'] = $c['body'] !== '' ? $c['body'] : Mime::htmlToText($c['html']);
+            $c['html'] .= '<p>' . nl2br(htmlspecialchars(implode("\n", $lines), ENT_QUOTES, 'UTF-8')) . '</p>';
+        }
+        $c['body'] = ltrim(rtrim($c['body']) . "\n\n" . implode("\n", $lines));
+        $c['calendar'] = Invite::request($event, $c['subject'], $acc['email'], $acc['name'], array_merge($c['to'], $c['cc']));
+        $c['attachments'][] = ['name' => 'invite.ics', 'mime' => 'application/ics', 'data' => $c['calendar']];
         return $c;
     }
 

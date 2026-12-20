@@ -4,6 +4,17 @@ What changed for people who use or run any-mail-mcp. Format: [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+- Search across the whole mailbox: `list_messages` with `all_folders` covers every folder except Trash and Spam, and each result says which folder it is in.
+- Calendar invitations: `save_draft` and `send_message` accept an `event` (time, time zone, place). Recipients can accept or decline in their mail app. Changing or cancelling a sent invitation is not supported yet.
+
+### Changed
+- All tools and parameters tell the AI more precisely what they do, when to use another tool instead, and what they return. `save_draft` now names `to` as required, which it always was.
+- `list_folders` marks the spam folder even when the server does not.
+
+### Fixed
+- Creating a folder that exists already, or renaming to such a name, gives a clear message instead of "Internal error".
+
 ## [1.3.0] - 2026-12-20
 
 ### Added

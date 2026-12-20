@@ -84,7 +84,7 @@ final class ActivityLog
         $subject = is_string($a['subject'] ?? null) ? $a['subject'] : (is_string($result['subject'] ?? null) ? $result['subject'] : null);
         $parts = match ($tool) {
             'list_folders' => [],
-            'list_messages' => [$folder, self::filters($a)],
+            'list_messages' => [!empty($a['all_folders']) ? 'all folders' : $folder, self::filters($a)],
             'read_message', 'get_thread', 'get_attachment' => [$folder, $uids, $subject !== null ? '"' . $subject . '"' : ''],
             'set_flags' => [$folder, $uids, implode(', ', array_map(
                 fn ($k) => ($a[$k] ? '' : 'not ') . ['seen' => 'read', 'flagged' => 'flagged', 'answered' => 'answered'][$k],
@@ -92,7 +92,7 @@ final class ActivityLog
             ))],
             'move_messages' => [$uids, $folder . ' → ' . ($a['target_folder'] ?? '')],
             'delete_messages' => [$folder, $uids, !empty($a['permanent']) ? 'permanently' : 'to trash'],
-            'save_draft', 'send_message' => ['to: ' . ($a['to'] ?? '–'), $subject !== null ? '"' . $subject . '"' : ''],
+            'save_draft', 'send_message' => ['to: ' . ($a['to'] ?? '–'), $subject !== null ? '"' . $subject . '"' : '', isset($a['event']) ? 'invitation' : ''],
             'send_draft' => ['draft #' . ($a['uid'] ?? '')],
             'reply_message', 'forward_message', 'respond_invite' => [$folder, $uids,
                 isset($a['response']) ? (string) $a['response'] : '', isset($a['to']) ? 'to: ' . $a['to'] : '',

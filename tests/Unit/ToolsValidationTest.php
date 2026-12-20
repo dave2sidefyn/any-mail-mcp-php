@@ -33,6 +33,25 @@ final class ToolsValidationTest extends TestCase
         }
     }
 
+    /** AI apps choose tools by these texts, and directories like Glama score them. */
+    public function testEveryToolAndParameterIsDescribed(): void
+    {
+        $tools = (new \ReflectionClass(Tools::class))->newInstanceWithoutConstructor()->list();
+        $names = array_column($tools, 'name');
+        $check = function (string $path, array $schema) use (&$check): void {
+            $this->assertNotSame('', $schema['description'] ?? '', $path . ' has no description');
+            foreach ((array) ($schema['properties'] ?? $schema['items']['properties'] ?? []) as $k => $p) {
+                $check($path . '.' . $k, $p);
+            }
+        };
+        foreach ($tools as $t) {
+            $check($t['name'], ['description' => $t['description']] + $t['inputSchema']);
+            $others = array_filter($names, fn ($n) => $n !== $t['name'] && str_contains($t['description'], $n));
+            $this->assertTrue($others !== [] || $t['name'] === 'list_accounts', $t['name'] . ' does not say which tool to use instead');
+        }
+        $this->assertFalse(array_column($tools, null, 'name')['list_accounts']['annotations']['openWorldHint']);
+    }
+
     public function testOneSidedBoundsComeFromSchema(): void
     {
         $tools = (new \ReflectionClass(Tools::class))->newInstanceWithoutConstructor();

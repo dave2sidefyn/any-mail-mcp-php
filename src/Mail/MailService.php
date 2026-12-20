@@ -15,6 +15,7 @@ use AnyMailMcp\UserError;
 final class MailService
 {
     public const MAX_GET_ATTACHMENT_BYTES = 25_000_000;
+    public const MAX_ALL_FOLDERS = 300;
 
     /** @var array<string, Imap> */
     private array $imap = [];
@@ -85,7 +86,7 @@ final class MailService
     {
         $im = $this->imap($acc);
         $special = [];
-        foreach (['sent', 'drafts', 'trash'] as $k) {
+        foreach (['sent', 'drafts', 'trash', 'junk'] as $k) {
             if ($n = $im->specialFolder($k)) {
                 $special[$n] = $k;
             }
@@ -115,6 +116,56 @@ final class MailService
         $msgs = $im->summaries($folder, $page);
         return ['account' => $acc['email'], 'folder' => $folder, 'total_matches' => count($uids), 'offset' => $offset,
             'returned' => count($msgs), 'has_more' => $offset + count($msgs) < count($uids), 'messages' => $msgs];
+    }
+
+    /**
+     * Search in every folder except Trash and Spam. Servers with an "all mail" folder (Gmail) search only that one, which also
+     * avoids duplicates. Each folder is newest-first by UID; the folders are merged by the date of their next message, so the
+     * order – and with it paging – does not depend on limit and offset.
+     */
+    public function searchAllFolders(array $acc, array $filters, int $limit, int $offset): array
+    {
+        $need = $offset + $limit;
+        if ($need > self::MAX_ALL_FOLDERS) {
+            throw new UserError('all_folders returns at most ' . self::MAX_ALL_FOLDERS . ' matches (offset + limit); add filters or search one folder');
+        }
+        $im = $this->imap($acc);
+        $total = 0;
+        $queues = [];
+        $skipped = [];
+        $searched = 0;
+        foreach ($im->searchableFolders() as $folder) {
+            try {
+                $uids = $im->search($folder, $filters);
+                $queue = $im->summaries($folder, array_slice($uids, 0, $need));
+            } catch (UserError $e) {
+                $skipped[] = $folder;
+                $error = $e;
+                continue;
+            }
+            $searched++;
+            $total += count($uids);
+            if ($queue !== []) {
+                $queues[$folder] = $queue;
+            }
+        }
+        if ($searched === 0 && isset($error)) {
+            throw $error;
+        }
+        $merged = [];
+        while ($queues !== [] && count($merged) < $need) {
+            $heads = array_map(fn ($q) => strtotime($q[0]['date']) ?: 0, $queues);
+            $folder = (string) array_search(max($heads), $heads, true);
+            $merged[] = ['folder' => $folder] + array_shift($queues[$folder]);
+            if ($queues[$folder] === []) {
+                unset($queues[$folder]);
+            }
+        }
+        $page = array_slice($merged, $offset);
+        return ['account' => $acc['email'], 'all_folders' => true, 'folders_searched' => $searched]
+            + ($skipped !== [] ? ['skipped_folders' => $skipped] : [])
+            + ['total_matches' => $total, 'offset' => $offset, 'returned' => count($page),
+                'has_more' => $offset + count($page) < $total, 'messages' => $page];
     }
 
     public function readMessage(array $acc, string $folder, int $uid, bool $markSeen, bool $includeHtml): array

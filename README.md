@@ -21,7 +21,7 @@ Gmail and Outlook have ready-made AI connectors; self-hosted mailboxes don't. an
 - Statistics: actions per day, who uses it, which apps and mailboxes, what the AI does (counts only, 12 months; details for your own use and the mailboxes you own)
 - Teams: everyone signs in with their own login and connects their own Claude/ChatGPT; invitation links instead of shared passwords; personal signatures per mailbox
 - Mailbox owners: whoever adds a mailbox owns it and shares it read only, read and drafts, or fully; admins see that other mailboxes exist, never their content; optionally everyone may add mailboxes of their own
-- Read, search, threads, flags, folders, drafts, send/reply/forward with attachments, calendar invites, signatures
+- Read, search (one folder or all), threads, flags, folders, drafts, send/reply/forward with attachments, calendar invitations (send and answer), signatures
 - Safe by default: drafts instead of sending, every write permission switchable, approvals for e-mails to new recipients, action log (details below)
 - Setup in the browser: upload the ZIP, open the site, enter your mail address – servers are detected automatically
 

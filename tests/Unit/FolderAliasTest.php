@@ -63,6 +63,19 @@ final class FolderAliasTest extends TestCase
         }
     }
 
+    public function testFoldersForASearchAcrossTheMailbox(): void
+    {
+        $im = $this->imap(['INBOX' => null, 'Clients' => null, 'Deleted' => 'trash', 'INBOX.Spam' => null, 'Sent' => 'sent']);
+        $this->assertSame(['INBOX', 'Clients', 'Sent'], $im->searchableFolders());
+
+        $im = $this->imap(['INBOX' => null, '[Gmail]/Alle Nachrichten' => null, '[Gmail]/Spam' => 'junk']);
+        $property = new \ReflectionProperty(Imap::class, 'folderCache');
+        $folders = $property->getValue($im);
+        $folders[1]['flags'] = ['\\HasNoChildren', '\\All'];
+        $property->setValue($im, $folders);
+        $this->assertSame(['[Gmail]/Alle Nachrichten'], $im->searchableFolders());
+    }
+
     public function testNonSelectableRoleIsNotAnAliasTarget(): void
     {
         $im = $this->imap(['Container' => 'sent']);
