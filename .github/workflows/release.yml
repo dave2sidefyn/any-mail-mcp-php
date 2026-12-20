@@ -18,6 +18,12 @@ jobs:
           php-version: '8.2'
           tools: composer:v2
           coverage: none
+      # First, so that a forgotten changelog entry or version number stops the release.
+      - name: Release notes from CHANGELOG.md
+        run: |
+          mkdir -p build
+          .github/scripts/release-notes.sh "$GITHUB_REF_NAME" > build/notes.md
+          printf '\n**All commits:** https://github.com/%s/commits/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> build/notes.md
       - name: Build package
         run: |
           mkdir -p build/any-mail-mcp
@@ -29,4 +35,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" build/any-mail-mcp.zip --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" build/any-mail-mcp.zip --title "$GITHUB_REF_NAME" --notes-file build/notes.md

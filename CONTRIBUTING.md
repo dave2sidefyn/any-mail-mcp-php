@@ -26,9 +26,13 @@ Integration tests run against GreenMail and skip themselves when it is not runni
 
 - One topic per pull request, with a test where it makes sense.
 - `vendor/bin/phpunit` passes on PHP 8.2.
+- Add a line to *Unreleased* in [CHANGELOG.md](CHANGELOG.md) when users or admins notice the change.
 - Never commit `data/`, real mail addresses, passwords or tokens.
 - For bigger changes, open an issue first so we can agree on the approach.
 
 ## Releases
 
-Pushing a tag `vX.Y.Z` builds `any-mail-mcp.zip` (with `vendor/`) and publishes a GitHub release.
+1. Set `McpServer::VERSION` and rename *Unreleased* in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` (with a new empty *Unreleased* above and the links at the end).
+2. Merge to `main`, then push a tag `vX.Y.Z`.
+
+The tag builds `any-mail-mcp.zip` (with `vendor/`) and publishes a GitHub release with that section as release notes. It stops when the section is missing or the version does not match.
