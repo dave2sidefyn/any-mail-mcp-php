@@ -1,0 +1,74 @@
+# Changelog
+
+What changed for people who use or run any-mail-mcp. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.2.0] - 2026-12-20
+
+### Changed
+- Replies quote the original by default, in the form mail apps collapse ("On … wrote:"). When the AI sets `to`, `cc` or `bcc` itself, the original is quoted only on request, so a conversation does not reach new people by accident.
+- The AI is told to answer e-mails with `reply_message`, so answers stay in their conversation.
+
+### Fixed
+- An edited reply draft (`save_draft` with `replace_uid`) stays in its conversation.
+- Replies written only in HTML have their text in the plain-text version too.
+- About 1 in 300 people could not sign in or accept their invitation, because their internal id had only digits. Existing accounts work again after the update.
+
+## [1.1.0] - 2026-12-19
+
+### Added
+- Mailbox owners: only they open a mailbox's settings, decide who may use it, and see its activity, approvals and statistics. Existing mailboxes are owned by the admins at the time of the update.
+- Share a mailbox *read only*, with *read and drafts*, or in *full*.
+- People who are not admins may add mailboxes of their own, up to a limit per person (off by default, *People → Own mailboxes*).
+- Recovery key for the case that `secret.key.php` is lost. Save it in a password manager after the update.
+- Command line: `bin/amm recovery-key`, `restore-key` and `export-config`.
+
+### Changed
+- Admins see that other people's mailboxes exist, not their content.
+- People who are not admins share a mailbox by typing a login instead of picking from a list of everyone.
+
+### Fixed
+- An approved e-mail is sent only if the person who asked may still send.
+
+### Security
+- Settings, approvals, activity log and known recipients are stored encrypted.
+- Changing a mail server needs the mailbox password again, so a stored password cannot be redirected.
+- Using a password reset link pauses that person's mailboxes until an owner gives access back.
+- Mailboxes added by people who are not admins may only connect to public addresses.
+
+## [1.0.2] - 2026-12-16
+
+### Fixed
+- Folder names like `Sent` or `Drafts` find the right folder on servers that name them differently ([#1](https://github.com/dave2sidefyn/any-mail-mcp-php/issues/1)).
+- Error messages for numbers out of range name the allowed range ([#2](https://github.com/dave2sidefyn/any-mail-mcp-php/issues/2)).
+
+## [1.0.1] - 2026-12-13
+
+### Added
+- Set up ChatGPT by hand when a hoster's firewall blocks its automatic setup (*Connections → Set it up by hand*).
+
+## [1.0.0] - 2026-12-13
+
+### Added
+- Notice in the admin area when a new release is out (can be switched off), and an *Updating* section in the guide.
+- Version number in the footer.
+
+## [0.5.0] - 2026-12-13
+
+First public release.
+
+### Added
+- 18 mail tools for Claude and ChatGPT over IMAP/SMTP: read, search, conversations, attachments, drafts, send, reply, forward, flags, folders and calendar invitations.
+- Setup wizard that finds the mail servers by itself, and an admin area for mailboxes, people, connections, activity and statistics.
+- Teams: own login per person, invitation links, personal signatures.
+- Signature editor with logo and rotating variants.
+- Protection against hidden instructions in e-mails: approvals for new recipients, limits, and only visible text reaches the AI.
+
+[Unreleased]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.0.2...v1.1.0
+[1.0.2]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v0.5.0...v1.0.0
+[0.5.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/releases/tag/v0.5.0
