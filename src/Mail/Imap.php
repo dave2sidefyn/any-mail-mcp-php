@@ -403,6 +403,13 @@ final class Imap
         $this->expunge($from, $uids);
     }
 
+    public function copy(string $from, array $uids, string $to): void
+    {
+        $target = $this->folder($to)->path();
+        $this->assertExist($from, $uids);
+        $this->mailbox()->connection()->copy($target, $uids);
+    }
+
     /** Permanently removes the given messages (\Deleted + UID EXPUNGE when supported). */
     public function expunge(string $folder, array $uids): void
     {

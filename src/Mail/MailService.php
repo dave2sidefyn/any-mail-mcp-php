@@ -296,14 +296,18 @@ final class MailService
         return ['updated' => count($uids), 'folder' => $folder, 'uids' => $uids, 'flags' => $flags];
     }
 
-    public function moveMessages(array $acc, string $folder, array $uids, string $target): array
+    public function moveMessages(array $acc, string $folder, array $uids, string $target, bool $copy = false): array
     {
         Account::requirePermission($acc, 'move', 'Moving messages');
         if ($folder === $target) {
             throw new UserError('Source and target folder are the same');
         }
-        $this->imap($acc)->move($folder, $uids, $target);
-        return ['moved' => count($uids), 'from' => $folder, 'to' => $target, 'uids' => $uids,
+        if ($copy) {
+            $this->imap($acc)->copy($folder, $uids, $target);
+        } else {
+            $this->imap($acc)->move($folder, $uids, $target);
+        }
+        return [$copy ? 'copied' : 'moved' => count($uids), 'from' => $folder, 'to' => $target, 'uids' => $uids,
             'note' => 'Messages get new UIDs in the target folder'];
     }
 

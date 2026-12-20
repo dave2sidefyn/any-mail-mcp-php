@@ -4,6 +4,12 @@ What changed for people who use or run any-mail-mcp. Format: [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+- Messages can be copied to another folder, not only moved (`copy` in `move_messages`).
+
+### Changed
+- Tool descriptions explain better how parameters work together, what comes back and what cannot be undone.
+
 ## [1.4.1] - 2026-12-20
 
 ### Security

@@ -114,7 +114,7 @@ The AI sees 19 tools. What it may use depends on the permissions of each mailbox
 | `update_invite` | Change or cancel an invitation you sent |
 | **Organize** | |
 | `set_flags` | Read/unread, flagged, answered |
-| `move_messages` | Move, archive, report spam or bring back |
+| `move_messages` | Move or copy, archive, report spam or bring back |
 | `delete_messages` | To the trash, or for good after approval |
 | `create_folder`, `rename_folder`, `delete_folder` | Manage folders; only empty ones can be deleted |
 
