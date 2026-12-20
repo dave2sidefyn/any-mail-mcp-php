@@ -1,5 +1,7 @@
 /vendor/
 /data/
+/.update/
+/.update.lock
 /.phpunit.cache/
 .DS_Store
 .idea/

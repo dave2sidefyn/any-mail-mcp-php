@@ -29,8 +29,12 @@ final class UpdateCheckTest extends TestCase
     public function testParsesGithubRelease(): void
     {
         $r = UpdateCheck::parse(json_encode(['tag_name' => 'v1.2.3', 'published_at' => '2027-01-05T10:00:00Z',
-            'html_url' => 'https://github.com/' . UpdateCheck::REPO . '/releases/tag/v1.2.3']));
-        $this->assertSame(['version' => '1.2.3', 'url' => 'https://github.com/' . UpdateCheck::REPO . '/releases/tag/v1.2.3', 'date' => '2027-01-05'], $r);
+            'html_url' => 'https://github.com/' . UpdateCheck::REPO . '/releases/tag/v1.2.3', 'body' => '- New',
+            'assets' => [['name' => 'other.zip', 'size' => 1, 'digest' => 'sha256:' . str_repeat('b', 64)],
+                ['name' => 'any-mail-mcp.zip', 'size' => 5, 'digest' => 'sha256:' . str_repeat('a', 64)]]]));
+        $this->assertSame(['version' => '1.2.3', 'url' => 'https://github.com/' . UpdateCheck::REPO . '/releases/tag/v1.2.3', 'date' => '2027-01-05',
+            'notes' => '- New', 'asset' => ['size' => 5, 'sha256' => str_repeat('a', 64)]], $r);
+        $this->assertNull(UpdateCheck::parse(json_encode(['tag_name' => 'v1.2.3', 'assets' => [['name' => 'any-mail-mcp.zip', 'size' => 5]]]))['asset'], 'no checksum');
         // a link elsewhere is never shown
         $this->assertSame('https://github.com/' . UpdateCheck::REPO . '/releases/latest',
             UpdateCheck::parse(json_encode(['tag_name' => '1.2.3', 'html_url' => 'https://evil.example/x']))['url']);

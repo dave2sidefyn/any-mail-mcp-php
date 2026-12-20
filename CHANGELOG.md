@@ -4,6 +4,9 @@ What changed for people who use or run any-mail-mcp. Format: [Keep a Changelog](
 
 ## [Unreleased]
 
+### Added
+- Admins install updates with one click (*Updates* in the admin area, [#3](https://github.com/dave2sidefyn/any-mail-mcp-php/issues/3)): the download is checked against GitHub's checksum, and the previous version is put back when the new one does not start. Needs the PHP extension `zip` and write access to the app folder. This works from the version after 1.2.0 on, so the next update is the last one by hand.
+
 ## [1.2.0] - 2026-12-20
 
 ### Changed
