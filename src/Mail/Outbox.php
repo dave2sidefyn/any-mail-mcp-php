@@ -55,6 +55,13 @@ final class Outbox
     {
         $im = $this->mail->imap($acc);
         $drafts = $im->requireSpecial('drafts');
+        if ($replaceUid !== null && !isset($c['in_reply_to'])) {
+            try { // an edited reply stays in its conversation
+                $c = self::threadHeaders($im->rawHeader($im->fetch($drafts, $replaceUid, false))) + $c;
+            } catch (UserError) {
+                // the old draft is gone: save the new one anyway, the warning below says so
+            }
+        }
         $msg = Mime::withBcc(Mime::build($acc['email'], $acc['name'], $c), $c['bcc']);
         $uid = $im->append($drafts, $msg, ['\\Draft', '\\Seen']);
         $out = ['saved_as_draft' => true, 'account' => $acc['email'], 'folder' => $drafts, 'uid' => $uid,
@@ -127,6 +134,16 @@ final class Outbox
         return $r;
     }
 
+    /** In-Reply-To and References of a stored message, as compose keys. */
+    private static function threadHeaders(string $head): array
+    {
+        $h = Mime::parseHeaders($head);
+        return array_filter([
+            'in_reply_to' => Mime::messageIds($h['in-reply-to'] ?? '')[0] ?? null,
+            'references' => Mime::messageIds($h['references'] ?? ''),
+        ]);
+    }
+
     /**
      * Reply or forward. Returns the compose array; the caller sends it or saves it as a draft.
      * @param array $args uid, folder, body, html, to, cc, bcc, reply_all, quote_original, include_attachments, signature, attachments
@@ -140,6 +157,9 @@ final class Outbox
         $subject = (string) $m->subject();
         $prefix = I18n::t($lang, $forward ? 'forward.prefix' : 'reply.prefix');
         $already = $forward ? '/^\s*(fwd?|wg|tr)\s*:/i' : '/^\s*(re|aw|sv|antw)\s*:/i';
+        // Replies quote the original like mail apps do. With recipients chosen by the caller the conversation
+        // could reach someone who was not part of it, so then only on request.
+        $quote = $args['quote_original'] ?? (empty($args['to']) && empty($args['cc']) && empty($args['bcc']));
         $args['subject'] = (preg_match($already, $subject) ? '' : $prefix) . $subject;
         $self = strtolower($acc['email']);
         $notSelf = fn (string $e) => strtolower($e) !== $self;
@@ -168,6 +188,9 @@ final class Outbox
             }
             $args['body'] = ' ';
         }
+        if (($args['body'] ?? '') === '') {
+            $args['body'] = Mime::htmlToText((string) $args['html']); // signature and quote go below, so the text version needs it now
+        }
         $c = $this->compose($acc, $args);
 
         if (!$forward) {
@@ -178,9 +201,13 @@ final class Outbox
                 $c['references'] = array_slice(array_values(array_unique(array_merge($refs, $ids))), -30);
             }
         }
-        if ($forward || !empty($args['quote_original'])) {
+        if (!$forward && $quote) {
             $b = $im->body($m);
-            $text = Visible::body($b['text'], $b['html'])['text']; // forward/quote what the reader saw, not hidden parts
+            $c = Quote::append($c, $lang, Imap::fmt($m->from()), $h['date'] ?? '', $b['text'], $b['html']);
+        }
+        if ($forward) {
+            $b = $im->body($m);
+            $text = Visible::body($b['text'], $b['html'])['text']; // forward what the reader saw, not hidden parts
             $head = I18n::t($lang, 'quote.header') . "\n" . I18n::t($lang, 'quote.from') . ': ' . Imap::fmt($m->from())
                 . "\n" . I18n::t($lang, 'quote.date') . ': ' . ($h['date'] ?? '') . "\n" . I18n::t($lang, 'quote.subject') . ': ' . $subject;
             $c['body'] = rtrim($c['body']) . "\n\n" . $head . "\n\n" . $text;
@@ -189,7 +216,7 @@ final class Outbox
                 $c['html'] .= '<br><br><div>' . nl2br(htmlspecialchars($head, ENT_QUOTES, 'UTF-8')) . '</div>'
                     . '<blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">' . $orig . '</blockquote>';
             }
-            if ($forward && ($args['include_attachments'] ?? true) !== false) {
+            if (($args['include_attachments'] ?? true) !== false) {
                 $orig = [];
                 foreach ($b['attachments'] as $meta) {
                     $p = $im->part($folder, $uid, $meta['section'], Mime::MAX_ATTACHMENT_BYTES);

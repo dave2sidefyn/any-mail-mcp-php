@@ -208,7 +208,7 @@ final class Accounts
     /** @return list<string> ids of the people given access under "Who can use this mailbox" */
     private function postedAccess(): array
     {
-        return array_keys($this->postedLevels());
+        return array_map('strval', array_keys($this->postedLevels()));
     }
 
     /** @return array<string, string> id => level ("1" from older forms means full); "" and unknown values mean no access */

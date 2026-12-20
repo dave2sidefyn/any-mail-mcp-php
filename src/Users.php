@@ -62,7 +62,7 @@ final class Users
         $login = strtolower(trim($login));
         foreach ($this->all() as $id => $u) {
             if ($login !== '' && $u['login'] === $login) {
-                return $id;
+                return (string) $id;
             }
         }
         return null;
@@ -101,7 +101,9 @@ final class Users
         if ($this->idByLogin($login) !== null) {
             throw new UserError($login . ' already has an account.');
         }
-        $id = bin2hex(random_bytes(6));
+        do {
+            $id = bin2hex(random_bytes(6));
+        } while (ctype_digit($id)); // PHP turns all-digit array keys into integers
         $users = (array) $this->cfg->get('users', []);
         $users[$id] = ['name' => trim($name) ?: $login, 'login' => $login, 'role' => in_array($role, self::ROLES, true) ? $role : 'user',
             'password_hash' => $password !== null ? password_hash($password, PASSWORD_DEFAULT) : null,
@@ -135,7 +137,7 @@ final class Users
         $hash = hash('sha256', $token);
         foreach ($this->all() as $id => $u) {
             if ($u['invite_hash'] !== null && hash_equals($u['invite_hash'], $hash) && $u['invite_exp'] > time()) {
-                return $id;
+                return (string) $id;
             }
         }
         return null;
@@ -251,13 +253,13 @@ final class Users
     /** @return list<string> ids of people whose ownership of the mailbox is paused */
     public function heldOwnersOf(string $mailbox): array
     {
-        return array_keys(array_filter($this->all(), fn ($u) => in_array($mailbox, $u['held']['owned'], true)));
+        return self::ids(array_filter($this->all(), fn ($u) => in_array($mailbox, $u['held']['owned'], true)));
     }
 
     /** @return list<string> ids of people whose use of the mailbox is paused */
     public function heldUsersOf(string $mailbox): array
     {
-        return array_keys(array_filter($this->all(), fn ($u) => in_array($mailbox, $u['held']['mailboxes'], true)));
+        return self::ids(array_filter($this->all(), fn ($u) => in_array($mailbox, $u['held']['mailboxes'], true)));
     }
 
     public function owns(string $id, string $mailbox): bool
@@ -276,7 +278,7 @@ final class Users
         if ($missing === [] || $this->cfg->get('users', []) === []) {
             return;
         }
-        $admins = array_keys(array_filter($this->all(), fn ($u) => $u['role'] === 'admin'));
+        $admins = self::ids(array_filter($this->all(), fn ($u) => $u['role'] === 'admin'));
         foreach (array_keys($missing) as $email) {
             $accounts[$email]['owners'] = $admins;
         }
@@ -323,7 +325,7 @@ final class Users
     /** @return list<string> ids of the people who may use a mailbox */
     public function usersOf(string $mailbox): array
     {
-        return array_keys(array_filter($this->all(), fn ($u) => in_array($mailbox, $u['mailboxes'], true)));
+        return self::ids(array_filter($this->all(), fn ($u) => in_array($mailbox, $u['mailboxes'], true)));
     }
 
     /** @return list<string> mailboxes a person may use (only those that still exist) */
@@ -334,7 +336,7 @@ final class Users
 
     public function isLastAdmin(string $id): bool
     {
-        $admins = array_keys(array_filter($this->all(), fn ($u) => $u['role'] === 'admin'));
+        $admins = self::ids(array_filter($this->all(), fn ($u) => $u['role'] === 'admin'));
         return $admins === [$id];
     }
 
@@ -351,6 +353,15 @@ final class Users
         ]]);
         $this->cfg->set('admin_password_hash', null);
         $this->cfg->save();
+    }
+
+    /**
+     * Ids as strings: PHP turns all-digit array keys into integers, and ids are compared strictly.
+     * @return list<string>
+     */
+    private static function ids(array $users): array
+    {
+        return array_map('strval', array_keys($users));
     }
 
     /** @param callable(array &$user): mixed $fn */
