@@ -470,14 +470,10 @@ final class Imap
         if ($data === false) {
             throw new UserError('Message part ' . $p->partNumber() . ' could not be decoded');
         }
-        if ($asText) {
-            $charset = strtoupper((string) ($p->charset() ?? 'UTF-8'));
-            if ($charset !== 'UTF-8' && $charset !== 'US-ASCII') {
-                $conv = @mb_convert_encoding($data, 'UTF-8', $charset === 'ISO-8859-1' ? 'Windows-1252' : $charset);
-                $data = is_string($conv) ? $conv : $data;
-            }
-            if (!mb_check_encoding($data, 'UTF-8')) {
-                $data = mb_convert_encoding($data, 'UTF-8', 'Windows-1252');
+        if ($asText) { // each part by its own charset: one message can mix them (Outlook: text in UTF-8, HTML in ISO-8859-1)
+            $data = Charset::toUtf8($data, $p->charset());
+            if (strtolower((string) $p->subtype()) === 'html') {
+                $data = Charset::htmlMetaUtf8($data);
             }
         }
         return $data;

@@ -1,7 +1,8 @@
 <?php
 /** @var array $acc @var ?string $error @var ?int $index @var array{text: ?string, html: ?string} $variant @var ?string $logoUrl @var int $count
+ *  @var string $set name of the signature
  *  @var AnyMailMcp\Admin\Ui $ui @var Closure $e */
-$back = $ui->url('/admin/signature?email=' . rawurlencode($acc['email']));
+$back = $ui->url('/admin/signature?email=' . rawurlencode($acc['email'])) . '#sig-' . rawurlencode($set);
 $html = (string) ($variant['html'] ?? '');
 $text = (string) ($variant['text'] ?? '');
 ?>
@@ -10,7 +11,7 @@ $text = (string) ($variant['text'] ?? '');
   <?= $count > 1 || $index === null ? '– one of the variants is picked at random for each e-mail' : '' ?>.</p>
 
 <form method="post" class="sig-edit" novalidate data-logo="<?= $e((string) $logoUrl) ?>">
-  <?= $ui->csrf() ?><input type="hidden" name="action" value="variant_save"><input type="hidden" name="index" value="<?= $index ?? 'new' ?>">
+  <?= $ui->csrf() ?><input type="hidden" name="action" value="variant_save"><input type="hidden" name="set" value="<?= $e($set) ?>"><input type="hidden" name="index" value="<?= $index ?? 'new' ?>">
 
   <div class="sig-toolbar" hidden>
     <span class="sig-group">

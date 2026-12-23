@@ -16,7 +16,7 @@ use finfo;
 final class Mime
 {
     public const MAX_ATTACHMENTS = 20;
-    public const MAX_ATTACHMENT_BYTES = 15_000_000;
+    public const MAX_ATTACHMENT_BYTES = 25_000_000;
 
     public static function build(string $fromEmail, string $fromName, array $c): string
     {

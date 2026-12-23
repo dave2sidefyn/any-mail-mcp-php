@@ -9,6 +9,7 @@ use AnyMailMcp\Mail\Mime;
 use AnyMailMcp\Mail\Outbox;
 use AnyMailMcp\Mail\SendGuard;
 use AnyMailMcp\Mail\Signature;
+use AnyMailMcp\Mail\Uploads;
 
 /** MCP tool catalogue: JSON schemas, annotations and argument handling. */
 final class Tools
@@ -21,6 +22,9 @@ final class Tools
         private readonly Outbox $outbox,
         private readonly Invites $invites,
         private readonly ?SendGuard $guard = null,
+        private readonly ?Uploads $uploads = null,
+        private readonly ?string $uploader = null,
+        private readonly string $baseUrl = '',
     ) {
     }
 
@@ -33,8 +37,10 @@ final class Tools
     {
         $mail = new MailService($cfg, $crypto, $user);
         $guard = $who !== null ? new SendGuard($cfg, $mail, $who, $baseUrl) : null;
-        $outbox = new Outbox($mail, new Signature($cfg->dataDir . '/signature-assets', $baseUrl), $guard);
-        return new self($mail, $outbox, new Invites($mail, $outbox), $guard);
+        $uploads = new Uploads($cfg->dataDir, $crypto);
+        $uploader = $who['id'] ?? null;
+        $outbox = new Outbox($mail, new Signature($cfg->dataDir . '/signature-assets', $baseUrl), $guard, $uploads, $uploader);
+        return new self($mail, $outbox, new Invites($mail, $outbox), $guard, $uploads, $uploader, $baseUrl);
     }
 
     public function outbox(): Outbox
@@ -62,17 +68,23 @@ final class Tools
         ];
         $attachments = ['type' => 'array', 'maxItems' => Mime::MAX_ATTACHMENTS,
             'description' => 'Files to attach (max ' . Mime::MAX_ATTACHMENTS . ', ' . (Mime::MAX_ATTACHMENT_BYTES / 1e6) . ' MB total). Each item is ONE of: '
-                . '{filename, content_text} for text you write (CSV, TXT, MD ...); {filename, content_base64} for binary data; '
+                . '{filename, content_text} for text you write (CSV, TXT, MD ...); {filename, content_base64} for small binary data; '
+                . '{url, filename?} for a file on a public https URL, which the server downloads itself; '
+                . '{attachment_id, filename?} for a file sent with create_upload_url (best for large files); '
                 . '{uid, section, folder?, account?, filename?} to re-attach a file from an existing message.',
             'items' => ['type' => 'object', 'additionalProperties' => false, 'properties' => [
-                'filename' => $s('File name with extension; optional when re-attaching'), 'content_text' => $s('File content as text'),
+                'filename' => $s('File name with extension; optional for url, attachment_id and re-attaching'), 'content_text' => $s('File content as text'),
                 'content_base64' => $s('File content as base64'), 'mime_type' => $s('Optional, guessed from the file name'),
+                'url' => $s('Public https URL of the file; the server downloads it'),
+                'attachment_id' => $s('attachment_id from create_upload_url, after the file was uploaded'),
                 'uid' => $i('UID of the message that has the file'), 'section' => $s('Section of the file from read_message'),
                 'folder' => $s('Folder of that message, default INBOX'), 'account' => $s('Account of that message, default this account'),
             ]]];
         $cc = $s('Comma-separated addresses that get a visible copy');
         $bcc = $s('Comma-separated addresses that get a hidden copy');
-        $signature = $b('Append the account signature, if one is configured (default true)');
+        $signature = ['type' => ['string', 'boolean'], 'description' => 'Which signature goes below your text (above a quote): '
+            . 'a name from list_signatures, true = the default signature of the account (default), false = none. '
+            . 'A closing like "Freundliche Grüsse" is put before it unless your text ends with one already.'];
         $compose = [
             'to' => $s('Comma-separated addresses'), 'cc' => $cc, 'bcc' => $bcc,
             'subject' => $s('Subject, one line'), 'body' => $s('Plain-text body without a signature. Required unless html or event is given'),
@@ -99,6 +111,7 @@ final class Tools
             'offset' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Skip this many of the newest matches (paging), default 0'],
         ];
         $send = ['send' => $b('true = send now (only after the user approved the final text); default false = save as draft')];
+        $replaceDraft = ['replace_draft_uid' => $i('UID of an earlier draft of this answer in the drafts folder: it is deleted once the new one is saved or sent')];
         $ro = ['readOnlyHint' => true, 'openWorldHint' => true];
         $write = ['readOnlyHint' => false, 'destructiveHint' => false, 'openWorldHint' => true];
         $danger = ['readOnlyHint' => false, 'destructiveHint' => true, 'openWorldHint' => true];
@@ -145,10 +158,21 @@ final class Tools
                 $acc + $fld + $uids + ['permanent' => $b('Delete for good instead of moving to the trash (default false)')], ['account'], $danger],
             ['save_draft', 'Save a new e-mail, or with event a calendar invitation, in the drafts folder without sending it. Use it whenever the user has not approved the text yet; send it later with send_draft. '
                 . 'To answer or forward an e-mail use reply_message or forward_message, which keep the conversation and attachments. Returns the uid of the draft. '
-                . 'To edit a draft, pass its uid as replace_uid with the complete new content: the old draft is deleted, a reply stays in its conversation, and quoted text, attachments and event must be given again.',
+                . 'To change only parts of a draft (text, subject, recipients, attachments) use update_draft, which keeps the rest. '
+                . 'replace_uid replaces a draft with the complete new content: the old draft is deleted, a reply stays in its conversation, and quoted text, attachments and event must be given again.',
                 $acc + $compose + ['replace_uid' => $i('UID of the draft to replace, in the drafts folder')], ['account', 'to', 'subject'], $write],
+            ['update_draft', 'Change a draft: only what you give is replaced, everything else stays – recipients, subject, attachments, and the quoted or forwarded message below. '
+                . 'A new body or html replaces your own text; closing and signature are added again (the signature the draft had, or the one given in signature) and the quote stays below. '
+                . 'Without attachments the existing files stay; given attachments replace them (keep one by passing uid and section of this draft from read_message). '
+                . 'Returns the uid of the new draft; the old one is deleted, so use the new uid from now on. Calendar invitations are changed with update_invite.',
+                $acc + ['uid' => $i('UID of the draft, from save_draft, reply_message, forward_message or list_messages in Drafts'),
+                    'folder' => $s('Folder of the draft, default the drafts folder of the account'),
+                    'body' => $s('New text of your own, without closing, signature and quote'), 'html' => $s('Optional new HTML version of your text'),
+                    'subject' => $s('New subject'), 'to' => $s('New recipients, comma-separated (replace the old ones)'), 'cc' => $cc, 'bcc' => $bcc,
+                    'signature' => $signature, 'attachments' => $attachments],
+                ['account', 'uid'], $write],
             ['send_draft', 'Send an existing draft unchanged and remove it from the drafts folder. Only after the user approved it; a sent e-mail cannot be recalled. '
-                . 'Use the newest uid: save_draft with replace_uid, which changes a draft, returns a new one. folder is only needed when the draft is not in the drafts folder. '
+                . 'Use the newest uid: update_draft and save_draft with replace_uid, which change a draft, return a new one. folder is only needed when the draft is not in the drafts folder. '
                 . 'To send without a draft use send_message.' . self::APPROVAL,
                 $acc + ['uid' => $i('UID of the draft, from save_draft, reply_message, forward_message or list_messages'), 'folder' => $s('Folder of the draft, default the drafts folder of the account')], ['account', 'uid'], $danger],
             ['send_message', 'Send a new e-mail, or with event a calendar invitation, immediately; it cannot be recalled. Only after the user approved recipients and text; otherwise use save_draft. '
@@ -156,17 +180,18 @@ final class Tools
                 . 'Give body, html or both: with only html, the plain-text version is made from it. With event, people in bcc get the e-mail but are not listed as attendees.' . self::APPROVAL,
                 $acc + $compose, ['account', 'to', 'subject'], $danger],
             ['reply_message', 'Answer an e-mail: goes to its sender, keeps the conversation (threading headers, subject) and quotes the original below. Saves a draft and returns its uid unless send is true. '
+                . 'Order in the e-mail: your text, closing and signature, then the quote. To write the answer again from scratch, pass the earlier draft as replace_draft_uid; to only change parts of a draft use update_draft. '
                 . 'For other people use forward_message, for a new topic save_draft, for calendar invitations respond_invite.' . self::APPROVAL,
                 $acc + $fld + $uid + ['body' => $s('Your answer as plain text, without quote and signature. Required unless html is given'), 'html' => $s('Optional HTML version of the answer'),
                     'reply_all' => $b('Also answer the other To and Cc recipients, as Cc (default false); ignored when to or cc is given'), 'to' => $s('Comma-separated addresses instead of the sender'),
                     'cc' => $cc, 'bcc' => $bcc, 'quote_original' => $b('Quote the original message below the reply. Default true, but false when to, cc or bcc is given: then set true only if these people may see the conversation'),
-                    'signature' => $signature, 'attachments' => $attachments] + $send,
+                    'signature' => $signature, 'attachments' => $attachments] + $send + $replaceDraft,
                 ['account', 'uid'], $danger],
             ['forward_message', 'Pass an e-mail on to other people, with its text and attachments. Starts a new conversation; the original sender is not told. Saves a draft and returns its uid unless send is true. '
                 . 'body is only your note: the original text follows below it by itself. attachments adds files to the original ones; set include_attachments false to leave those out. '
                 . 'To answer the sender use reply_message.' . self::APPROVAL,
                 $acc + $fld + $uid + ['to' => $s('Comma-separated addresses to forward to'), 'cc' => $cc, 'bcc' => $bcc, 'body' => $s('Optional note above the forwarded message'), 'html' => $s('Optional HTML version of the note'),
-                    'include_attachments' => $b('Include the original attachments (default true)'), 'signature' => $signature, 'attachments' => $attachments] + $send,
+                    'include_attachments' => $b('Include the original attachments (default true)'), 'signature' => $signature, 'attachments' => $attachments] + $send + $replaceDraft,
                 ['account', 'uid', 'to'], $danger],
             ['respond_invite', 'Accept, decline or tentatively accept a calendar invitation that read_message shows as invite. The organizer gets an iCalendar REPLY, so their calendar shows the answer; reply_message would only send text. '
                 . 'uid is the message with the invitation; if the event was changed, answer the latest one. comment is sent along and the organizer can read it. Saves a draft unless send is true. Does not add the event to the user\'s own calendar. '
@@ -183,6 +208,16 @@ final class Tools
                     'subject' => $s('New title'), 'add_attendees' => $s('Comma-separated addresses to invite as well'),
                     'body' => $s('Optional plain-text note, e.g. the reason; time and place are added'), 'signature' => $signature] + $send,
                 ['account', 'uid'], $danger],
+            ['list_signatures', 'Show the signatures of a mailbox by name, with the default, the closing put before each and a short preview. '
+                . 'Pass a name as signature in save_draft, send_message, reply_message, forward_message, update_draft or update_invite to use that one; without it the default is used. '
+                . 'Signatures are set up by the owner of the mailbox in the admin area. A personal signature of the user replaces the default one.',
+                $acc, ['account'], $ro + ['openWorldHint' => false]],
+            ['create_upload_url', 'Prepare a large attachment (up to ' . (Uploads::MAX_BYTES / 1e6) . ' MB): returns upload_url and attachment_id. '
+                . 'Send the file as the body of one HTTP PUT request to upload_url (e.g. curl -T file.pdf "<upload_url>"), then attach it with {attachment_id} in attachments of save_draft, send_message, reply_message, forward_message or update_draft. '
+                . 'Use it when you can make HTTP requests and the file is too large for content_base64; for a file on a public https URL give {url} in attachments instead. '
+                . 'The upload URL works once and for one hour; the file can be attached for 24 hours, only by this user.',
+                $acc + ['filename' => $s('File name with extension, used when attachments does not give one'), 'mime_type' => $s('Optional, guessed from the file name')],
+                ['account'], $write + ['idempotentHint' => false, 'openWorldHint' => false]],
             ['create_folder', 'Create an empty folder. For a subfolder give the full name with the server\'s separator, as list_folders shows it (e.g. INBOX.Clients or Clients/2026). '
                 . 'Returns the name, which the other tools take as folder right away. Fails when the folder exists already or the mailbox does not allow folder changes. To change an existing folder use rename_folder, to fill the new one move_messages.',
                 $acc + ['folder' => $s('Full name of the new folder')], ['account', 'folder'], $write],
@@ -234,7 +269,7 @@ final class Tools
         $o = $this->outbox;
         $acc = $m->account((string) $args['account']);
         if ($acc['level'] === 'read') {
-            if (!in_array($name, ['list_folders', 'list_messages', 'read_message', 'get_thread', 'get_attachment'], true)) {
+            if (!in_array($name, ['list_folders', 'list_messages', 'read_message', 'get_thread', 'get_attachment', 'list_signatures'], true)) {
                 Account::denyLevel($acc, ActivityLog::LABELS[$name] ?? $name);
             }
             $args['mark_seen'] = false; // reading leaves no trace
@@ -243,6 +278,9 @@ final class Tools
         // Resolve before approvals so the queued action and permanent-delete checks use the real folder.
         if (isset($args['folder']) && !in_array($name, ['create_folder', 'rename_folder', 'delete_folder'], true)) {
             $folder = $args['folder'] = $m->imap($acc)->resolveFolderName($folder);
+        }
+        if (isset($args['signature']) && is_string($args['signature'])) {
+            $args['signature'] = $this->signatureArg($args['signature']);
         }
         if ($name === 'update_invite' && !isset($args['folder'])) {
             $folder = $m->imap($acc)->requireSpecial('sent');
@@ -267,7 +305,11 @@ final class Tools
             'move_messages' => $m->moveMessages($acc, $folder, $this->uids($args), (string) $args['target_folder'], $bool('copy') ?? false),
             'delete_messages' => $m->deleteMessages($acc, $folder, $this->uids($args), $bool('permanent') ?? false),
             'save_draft' => $o->saveDraft($acc, $o->compose($acc, $args, false), $args['replace_uid'] ?? null),
+            'update_draft' => $o->updateDraft($acc, isset($args['folder']) ? $folder : null, $args['uid'], $args),
             'send_draft' => $o->sendDraft($acc, isset($args['folder']) ? $folder : null, $args['uid']),
+            'list_signatures' => ['account' => $acc['email'], 'signatures' => Signature::overview($acc)]
+                + ($m->hasPersonalSignature($acc['email']) ? ['note' => 'The user has a personal signature: it is used instead of the default one.'] : []),
+            'create_upload_url' => $this->uploadUrl($acc, $args),
             'send_message' => $o->sendMessage($acc, $o->compose($acc, $args)),
             'reply_message', 'forward_message' => $this->related($acc, $folder, $args, $name === 'forward_message'),
             'respond_invite' => $this->invites->respond($acc, $folder, $args['uid'], (string) $args['response'],
@@ -310,8 +352,60 @@ final class Tools
         if ($send) {
             Account::requirePermission($acc, 'send', 'Sending');
         }
+        $old = $args['replace_draft_uid'] ?? null;
+        $im = $this->mail->imap($acc);
+        if ($old !== null) {
+            $im->fetch($im->requireSpecial('drafts'), $old, false); // a wrong uid stops here, before anything is saved or sent
+        }
         $c = $this->outbox->composeRelated($acc, $folder, $args['uid'], $args, $forward);
-        return $send ? $this->outbox->sendMessage($acc, $c) : $this->outbox->saveDraft($acc, $c);
+        if (!$send) {
+            return $this->outbox->saveDraft($acc, $c, $old);
+        }
+        $r = $this->outbox->sendMessage($acc, $c);
+        if ($old !== null && ($r['sent'] ?? false) === true) {
+            try {
+                $im->expunge($im->requireSpecial('drafts'), [$old]);
+                $r['replaced_draft_removed'] = true;
+            } catch (\Throwable $e) {
+                $r['replaced_draft_removed'] = false;
+                $r['warning'] = 'Sent, but the earlier draft could not be removed: ' . $e->getMessage();
+            }
+        }
+        return $r;
+    }
+
+    /** "true"/"false" as text mean the booleans; anything else must be a signature name. */
+    private function signatureArg(string $v): bool|string
+    {
+        $l = strtolower(trim($v));
+        if (in_array($l, ['true', 'false', 'default', ''], true)) {
+            return $l !== 'false';
+        }
+        if (Account::signatureName($l) === null) {
+            throw new UserError('Invalid signature name "' . $v . '" (see list_signatures)');
+        }
+        return $l;
+    }
+
+    private function uploadUrl(array $acc, array $args): array
+    {
+        if ($this->uploads === null) {
+            throw new UserError('Uploads are not available here');
+        }
+        $name = isset($args['filename']) && $args['filename'] !== '' ? Mime::safeFilename((string) $args['filename']) : null;
+        $mime = null;
+        if (isset($args['mime_type'])) {
+            if (!preg_match('~^[a-z0-9.+-]+/[a-z0-9.+-]+$~i', (string) $args['mime_type'])) {
+                throw new UserError('mime_type is invalid');
+            }
+            $mime = strtolower((string) $args['mime_type']);
+        }
+        $u = $this->uploads->create($this->uploader, $acc['email'], $name, $mime);
+        $url = $this->baseUrl . '/upload/' . $u['id'] . '?t=' . $u['token'];
+        return ['account' => $acc['email'], 'attachment_id' => $u['id'], 'upload_url' => $url, 'method' => 'PUT',
+            'max_bytes' => Uploads::MAX_BYTES, 'upload_expires_at' => gmdate('c', $u['expires']),
+            'how' => 'Send the raw file as the request body: curl -T ' . ($name !== null ? escapeshellarg($name) : 'FILE') . ' "' . $url . '". '
+                . 'The answer has the size. Then use attachments: [{"attachment_id": "' . $u['id'] . '"' . ($name === null ? ', "filename": "…"' : '') . '}].'];
     }
 
     private function searchAll(array $acc, array $args): array
@@ -354,8 +448,18 @@ final class Tools
                 : (isset($schema['minimum']) ? 'at least ' . $schema['minimum'] : 'at most ' . $schema['maximum']);
             throw new UserError('Invalid value for ' . $key . ' (expected integer ' . $bounds . ', received ' . $v . ')');
         }
+        if (is_array($schema['type'] ?? null)) { // one of several types, e.g. signature: name or true/false
+            foreach ($schema['type'] as $type) {
+                try {
+                    $this->checkType($key, $v, ['type' => $type] + array_diff_key($schema, ['type' => 1]));
+                    return;
+                } catch (UserError) {
+                }
+            }
+            throw new UserError('Invalid value for ' . $key . ' (expected ' . implode(' or ', $schema['type']) . ')');
+        }
         $ok = match ($schema['type'] ?? null) {
-            'string' => is_string($v) && strlen($v) <= (in_array($key, ['body', 'html', 'content_text', 'content_base64'], true) ? 25_000_000 : 10_000),
+            'string' => is_string($v) && strlen($v) <= match ($key) { 'content_base64' => 36_000_000, 'body', 'html', 'content_text' => 25_000_000, 'url' => 4_000, default => 10_000 },
             'integer' => is_int($v),
             'boolean' => is_bool($v),
             'object' => is_array($v) && ($v === [] || !array_is_list($v)),

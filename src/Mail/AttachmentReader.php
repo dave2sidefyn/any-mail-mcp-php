@@ -228,7 +228,7 @@ final class AttachmentReader
             'image_data' => base64_encode($out)];
     }
 
-    private static function raiseMemory(int $need): void
+    public static function raiseMemory(int $need): void
     {
         $lim = (string) ini_get('memory_limit');
         if ($lim === '-1') {

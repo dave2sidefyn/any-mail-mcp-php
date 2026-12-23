@@ -26,6 +26,7 @@ final class I18n
             'quote.date_format' => 'j M Y',
             'reply.prefix' => 'Re: ',
             'forward.prefix' => 'Fwd: ',
+            'signature.closing' => 'Kind regards',
         ],
         'de' => [
             'invite.accept' => 'Zugesagt',
@@ -44,6 +45,7 @@ final class I18n
             'quote.date_format' => 'd.m.Y',
             'reply.prefix' => 'Re: ',
             'forward.prefix' => 'WG: ',
+            'signature.closing' => 'Freundliche Grüsse',
         ],
     ];
 

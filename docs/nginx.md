@@ -26,4 +26,6 @@ location = /index.php {
 location ~ \.php$ { return 403; }
 ```
 
+Large attachments (`create_upload_url`) are sent to the app in one request of up to 25 MB: if nginx answers *413 Request Entity Too Large*, add `client_max_body_size 30m;` to the server block. MCP requests with inline base64 attachments need the same.
+
 Check afterwards: `https://your-host/src/App.php` and `https://your-host/vendor/autoload.php` must answer 403 or 404, and the admin area shows no warning about the data folder.

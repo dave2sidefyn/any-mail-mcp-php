@@ -55,6 +55,7 @@ Origin: private single-installation server (v1.4). This repo is a fresh, generic
 - Done (v1.3.0): one-click updates from the admin area with checksum, rollback and recovery of interrupted updates; changelog as release notes.
 - Done (v1.4.0): search in all folders; calendar invitations can be sent, changed and cancelled; clearer tool definitions for the AI.
 - Done (v1.5.0): messages can be copied; tool definitions explain how parameters interact.
+- Done (v1.6.0): attachments up to 25 MB from a URL or an upload; several named signatures with closing; update_draft; charset fixes for mixed-charset e-mails.
 
 ## Ideas (not planned yet)
 

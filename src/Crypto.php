@@ -63,6 +63,33 @@ final class Crypto
         return $plain;
     }
 
+    /** Binary encryption for larger data (uploaded attachments): nonce + ciphertext, no base64. Without ext-sodium the data stays as is. */
+    public function seal(string $data): string
+    {
+        if (!self::available()) {
+            return "plain\n" . $data;
+        }
+        $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+        return "seal1\n" . $nonce . sodium_crypto_secretbox($data, $nonce, $this->key());
+    }
+
+    public function unseal(string $sealed): string
+    {
+        $kind = substr($sealed, 0, 6);
+        if ($kind === "plain\n") {
+            return substr($sealed, 6);
+        }
+        if ($kind !== "seal1\n" || !self::available()) {
+            throw new RuntimeException('Stored file cannot be read');
+        }
+        $n = SODIUM_CRYPTO_SECRETBOX_NONCEBYTES;
+        $plain = sodium_crypto_secretbox_open(substr($sealed, 6 + $n), substr($sealed, 6, $n), $this->key());
+        if ($plain === false) {
+            throw new RuntimeException('Stored file is damaged');
+        }
+        return $plain;
+    }
+
     /**
      * The key written for people: 52 letters and digits in groups of four. Case, spaces and dashes do not matter
      * when it is typed back in.

@@ -75,7 +75,7 @@ $q = fn (string $email) => rawurlencode($email);
       <?php if ($uses && ($levels[$email] ?? 'full') !== 'full'): ?>Your access: <b><?= $levels[$email] === 'read' ? 'read only' : 'read and drafts' ?></b><br>
       <?php else: ?>May: <?= $e($perm($a)) ?><br><?php endif ?>
       Last used by AI: <?= $e($ago($lastUse[$email] ?? null)) ?><br>
-      Signature: <?= $uses && isset($personal[$email]) ? 'your personal one' : ($a['signature']['text'] !== null || $a['signature']['html'] !== null || $a['signature']['variants'] !== [] ? 'mailbox signature' : 'none') ?>
+      Signature: <?= $uses && isset($personal[$email]) ? 'your personal one' : (count(array_filter(AnyMailMcp\Mail\Signature::sets($a['signature']), fn ($x) => $x['variants'] !== [])) > 1 ? count(array_filter(AnyMailMcp\Mail\Signature::sets($a['signature']), fn ($x) => $x['variants'] !== [])) . ' mailbox signatures' : ($a['signature']['text'] !== null || $a['signature']['html'] !== null || $a['signature']['variants'] !== [] ? 'mailbox signature' : 'none')) ?>
     </div>
     <div class="mb-links">
       <?php if ($own): ?><a href="<?= $e($ui->url('/admin/account?email=' . $q($email))) ?>">Settings</a><?php endif ?>

@@ -106,10 +106,13 @@ The AI sees 19 tools. What it may use depends on the permissions of each mailbox
 | `get_attachment` | Text from PDF, Word, Excel and text files; pictures as images |
 | **Write** | |
 | `save_draft` | New draft or calendar invitation, or a new version of a draft |
+| `update_draft` | Change text, subject, recipients or attachments of a draft; the rest stays |
 | `reply_message` | Answer in the same conversation, with the original quoted |
 | `forward_message` | Forward with attachments |
 | `send_draft` | Send a draft exactly as it is |
 | `send_message` | Send a new e-mail or calendar invitation right away |
+| `list_signatures` | The signatures of a mailbox by name |
+| `create_upload_url` | Upload a large attachment (up to 25 MB) before attaching it |
 | `respond_invite` | Accept, decline or tentatively accept an invitation |
 | `update_invite` | Change or cancel an invitation you sent |
 | **Organize** | |
@@ -118,7 +121,7 @@ The AI sees 19 tools. What it may use depends on the permissions of each mailbox
 | `delete_messages` | To the trash, or for good after approval |
 | `create_folder`, `rename_folder`, `delete_folder` | Manage folders; only empty ones can be deleted |
 
-Replies and forwards are saved as drafts unless you ask to send them. Signatures are added automatically: per mailbox or per person, with logo and rotating variants.
+Replies and forwards are saved as drafts unless you ask to send them. Signatures are added automatically, directly below the text and above the quote, with "Freundliche Grüsse" before them when the text has no closing yet: per mailbox or per person, with logo and rotating variants, and several per mailbox with a name ("answer with the signature geschaeftlich"). Attachments can be up to 25 MB: inline, from an https URL, or uploaded first.
 
 ## Mail servers
 

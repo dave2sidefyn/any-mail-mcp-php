@@ -55,6 +55,11 @@ final class MailService
         return Account::withSecrets($acc, $this->crypto);
     }
 
+    public function hasPersonalSignature(string $email): bool
+    {
+        return ($this->user['signatures'][strtolower($email)] ?? null) !== null;
+    }
+
     /** Tells the AI where third-party text starts and ends (the marker is random, so a sender cannot fake the end). */
     public static function notice(string $marker): string
     {

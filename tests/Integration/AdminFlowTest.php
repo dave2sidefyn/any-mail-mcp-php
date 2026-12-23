@@ -158,6 +158,30 @@ final class AdminFlowTest extends TestCase
         $this->assertStringContainsString('Project C', $html);
         $this->assertStringContainsString('2 variants', $html);
 
+        // Named signatures: create, write, own closing, make default, delete.
+        [$st, $h] = $this->http('POST', $sig, ['csrf' => $csrf, 'action' => 'set_create', 'name' => 'geschaeftlich']);
+        $this->assertSame(302, $st);
+        $this->assertStringContainsString('set=geschaeftlich&edit=new', $h['location']);
+        $this->http('POST', $sig, ['csrf' => $csrf, 'action' => 'variant_save', 'set' => 'geschaeftlich', 'index' => 'new', 'text_mode' => 'auto', 'html' => '<b>Alice</b> · Binoxxo Pro']);
+        $this->http('POST', $sig, ['csrf' => $csrf, 'action' => 'set_save', 'set' => 'geschaeftlich', 'name' => 'geschaeftlich', 'closing_mode' => 'custom', 'closing' => 'Beste Grüsse']);
+        $this->assertSame(400, $this->http('POST', $sig, ['csrf' => $csrf, 'action' => 'set_create', 'name' => 'Ungültig!'])[0]);
+        [, , $html] = $this->http('GET', $sig);
+        $this->assertStringContainsString('id="sig-geschaeftlich"', $html);
+        $this->assertStringContainsString('Binoxxo Pro', $html);
+        $this->assertStringContainsString('Beste Grüsse', $html);
+        $sets = fn () => \AnyMailMcp\Mail\Signature::sets(\AnyMailMcp\Account::normalize(\AnyMailMcp\Config::read($this->dataDir)['accounts']['alice@example.test'])['signature']);
+        $this->assertSame(['standard', 'geschaeftlich'], array_column($sets(), 'name'));
+        $this->http('POST', $sig, ['csrf' => $csrf, 'action' => 'set_default', 'set' => 'geschaeftlich']);
+        $this->http('POST', $sig, ['csrf' => $csrf, 'action' => 'set_save', 'set' => 'standard', 'name' => 'duell', 'closing_mode' => 'auto']);
+        $now = $sets();
+        $this->assertSame(['geschaeftlich', 'duell'], array_column($now, 'name'));
+        $this->assertSame('Beste Grüsse', $now[0]['closing']);
+        $this->assertCount(2, $now[1]['variants'], 'variants moved along');
+        $this->assertSame(400, $this->http('POST', $sig, ['csrf' => $csrf, 'action' => 'set_delete', 'set' => 'geschaeftlich'])[0], 'the default stays');
+        $this->http('POST', $sig, ['csrf' => $csrf, 'action' => 'set_default', 'set' => 'duell']);
+        $this->http('POST', $sig, ['csrf' => $csrf, 'action' => 'set_delete', 'set' => 'geschaeftlich']);
+        $this->assertSame(['duell'], array_column($sets(), 'name'));
+
         [$st, , $html] = $this->http('GET', '/admin/activity');
         $this->assertSame(200, $st);
         $this->assertStringContainsString('Nothing yet', $html);

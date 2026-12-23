@@ -11,14 +11,23 @@ use Throwable;
 /** Composing, sending, drafts, replies and forwards. Sent copies go to the Sent folder unless the provider files them itself. */
 final class Outbox
 {
-    /** @param ?SendGuard $guard safety rules; null only when a person already approved (see Approvals) */
-    public function __construct(private readonly MailService $mail, private readonly Signature $signature, private readonly ?SendGuard $guard = null)
-    {
+    /**
+     * @param ?SendGuard $guard safety rules; null only when a person already approved (see Approvals)
+     * @param ?Uploads $uploads files sent with create_upload_url; $uploader is the person they belong to
+     */
+    public function __construct(
+        private readonly MailService $mail,
+        private readonly Signature $signature,
+        private readonly ?SendGuard $guard = null,
+        private readonly ?Uploads $uploads = null,
+        private readonly ?string $uploader = null,
+        private readonly UrlFetch $fetch = new UrlFetch(),
+    ) {
     }
 
     /**
      * Normalizes compose arguments into a compose array (see Mime::build).
-     * @param array $args to, cc, bcc, subject, body, html, signature, attachments, event
+     * @param array $args to, cc, bcc, subject, body, html, signature (true, false or a name), attachments, event
      * @param ?array $event checked event (see Invite::event) when an invitation is changed or cancelled, instead of args event
      */
     public function compose(array $acc, array $args, bool $requireTo = true, ?array $event = null): array
@@ -41,10 +50,7 @@ final class Outbox
         if ($c['body'] === '' && $c['html'] === null) {
             throw new UserError('body (or html) is required');
         }
-        if (($args['signature'] ?? true) !== false) {
-            $c = $this->signature->apply($acc, $c);
-        }
-        return $c;
+        return $this->signature->apply($acc, $c, $args['signature'] ?? true);
     }
 
     /** Turns the e-mail into a calendar invitation. Time and place also go into the text, so people without a calendar – and whoever approves it – see them. */
@@ -73,13 +79,15 @@ final class Outbox
             + ['attachments' => self::attachmentSummary($c['attachments'])];
     }
 
-    public function saveDraft(array $acc, array $c, ?int $replaceUid = null): array
+    /** @param ?string $replaceFolder folder of the draft to replace, default the drafts folder */
+    public function saveDraft(array $acc, array $c, ?int $replaceUid = null, ?string $replaceFolder = null): array
     {
         $im = $this->mail->imap($acc);
         $drafts = $im->requireSpecial('drafts');
+        $replaceFolder ??= $drafts;
         if ($replaceUid !== null && !isset($c['in_reply_to'])) {
             try { // an edited reply stays in its conversation
-                $c = self::threadHeaders($im->rawHeader($im->fetch($drafts, $replaceUid, false))) + $c;
+                $c = self::threadHeaders($im->rawHeader($im->fetch($replaceFolder, $replaceUid, false))) + $c;
             } catch (UserError) {
                 // the old draft is gone: save the new one anyway, the warning below says so
             }
@@ -90,13 +98,90 @@ final class Outbox
             'to' => $c['to'], 'subject' => $c['subject'], 'attachments' => self::attachmentSummary($c['attachments'])];
         if ($replaceUid !== null) {
             try {
-                $im->expunge($drafts, [$replaceUid]);
+                $im->expunge($replaceFolder, [$replaceUid]);
                 $out['replaced_draft_removed'] = true;
             } catch (Throwable $e) {
                 $out['replaced_draft_removed'] = false;
                 $out['warning'] = 'New draft saved, but the old draft could not be removed: ' . $e->getMessage();
             }
         }
+        return $out;
+    }
+
+    /**
+     * Changes a draft: what is given replaces that part, the rest stays (recipients, subject, attachments, the quote or
+     * forwarded message below). A new body gets the signature again – the one the draft had unless signature is given.
+     * The new draft replaces the old one, which is deleted.
+     * @param array $args body, html, subject, to, cc, bcc, attachments, signature
+     */
+    public function updateDraft(array $acc, ?string $folder, int $uid, array $args): array
+    {
+        $im = $this->mail->imap($acc);
+        $drafts = $im->requireSpecial('drafts');
+        $folder ??= $drafts;
+        $m = $im->fetch($folder, $uid, false);
+        if ($folder !== $drafts && !in_array('\\draft', array_map('strtolower', $m->flags()), true)) {
+            throw new UserError('Message ' . $uid . ' in "' . $folder . '" is not a draft');
+        }
+        $d = DraftEdit::parse($im->raw($folder, $uid));
+        if ($d['calendar']) {
+            throw new UserError('This draft is a calendar invitation or answer: change it with update_invite or create it again, not with update_draft');
+        }
+        $has = fn (string $k) => array_key_exists($k, $args);
+        $c = [
+            'to' => $has('to') ? Mime::addressList($args['to'], 'to') : $d['to'],
+            'cc' => $has('cc') ? Mime::addressList($args['cc'], 'cc') : $d['cc'],
+            'bcc' => $has('bcc') ? Mime::addressList($args['bcc'], 'bcc') : $d['bcc'],
+            'subject' => $has('subject') ? (string) $args['subject'] : $d['subject'],
+            // given attachments replace the old ones; to keep some, reference them with uid and section of this draft
+            'attachments' => $has('attachments') ? $this->resolveAttachments($acc, $args['attachments']) : $d['attachments'],
+        ];
+        if ($c['to'] === []) {
+            throw new UserError('The draft has no recipient: give to');
+        }
+        if ($d['in_reply_to'] !== null) {
+            $c['in_reply_to'] = $d['in_reply_to'];
+            $c['references'] = $d['references'];
+        }
+        $newText = ($args['body'] ?? '') !== '' || ($args['html'] ?? '') !== '';
+        if (!$newText && !$has('signature')) {
+            $c += ['body' => $d['text'], 'html' => $d['html'], 'inline' => $d['inline']];
+        } else {
+            $closings = [];
+            foreach (Signature::sets($acc['signature']) as $set) {
+                $closings[] = Signature::closing($set, $acc['language']);
+            }
+            foreach (\AnyMailMcp\I18n::LANGUAGES as $lang) {
+                $closings[] = \AnyMailMcp\I18n::t($lang, 'signature.closing');
+            }
+            $parts = DraftEdit::split($d['text'], $d['html'], $closings);
+            $html = ($args['html'] ?? '') !== '' ? (string) $args['html'] : null;
+            $body = ($args['body'] ?? '') !== '' ? (string) $args['body'] : ($html !== null ? Mime::htmlToText($html) : $parts['own_text']);
+            if (!$newText) {
+                $html = $parts['own_html'];
+            }
+            if ($html === null && $parts['tail_html'] !== '') { // keep the quote in its HTML form
+                $html = '<div>' . nl2br(htmlspecialchars($body, ENT_QUOTES, 'UTF-8')) . '</div>';
+            }
+            $which = $has('signature') ? $args['signature'] : $d['signature'];
+            if (is_string($which) && !in_array($which, array_column(Signature::sets($acc['signature']), 'name'), true)) {
+                $which = true; // the signature the draft had was renamed or removed since
+            }
+            $c = $this->signature->apply($acc, $c + ['body' => $body, 'html' => $html], $which);
+            if ($parts['tail_text'] !== '') {
+                $c['body'] = rtrim($c['body']) . "\n\n" . $parts['tail_text'];
+            }
+            if ($parts['tail_html'] !== '' && $c['html'] !== null) {
+                $c['html'] .= '<br><br>' . $parts['tail_html'];
+                $c['inline'] = array_merge($c['inline'] ?? [], array_values(array_filter($d['inline'],
+                    fn ($i) => str_contains($parts['tail_html'], 'cid:' . $i['cid']))));
+            }
+        }
+        if (trim($c['body']) === '' && ($c['html'] ?? null) === null) {
+            throw new UserError('The draft would be empty: give body');
+        }
+        $out = $this->saveDraft($acc, $c, $uid, $folder);
+        $out['replaced_uid'] = $uid;
         return $out;
     }
 
@@ -235,8 +320,8 @@ final class Outbox
             $c['body'] = rtrim($c['body']) . "\n\n" . $head . "\n\n" . $text;
             if ($c['html'] !== null) {
                 $orig = $b['html'] !== '' ? (preg_replace('~^.*<body[^>]*>|</body>.*$~is', '', $b['html']) ?? '') : nl2br(htmlspecialchars($text, ENT_QUOTES, 'UTF-8'));
-                $c['html'] .= '<br><br><div>' . nl2br(htmlspecialchars($head, ENT_QUOTES, 'UTF-8')) . '</div>'
-                    . '<blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">' . $orig . '</blockquote>';
+                $c['html'] .= '<br><br><div class="amm-forward"><div>' . nl2br(htmlspecialchars($head, ENT_QUOTES, 'UTF-8')) . '</div>'
+                    . '<blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">' . $orig . '</blockquote></div>';
             }
             if (($args['include_attachments'] ?? true) !== false) {
                 $orig = [];
@@ -320,11 +405,16 @@ final class Outbox
         if (count($list) > Mime::MAX_ATTACHMENTS) {
             throw new UserError('Too many attachments (max ' . Mime::MAX_ATTACHMENTS . ')');
         }
+        AttachmentReader::raiseMemory(8 * Mime::MAX_ATTACHMENT_BYTES); // the message holds each file several times (raw, base64, Sent copy)
         $out = [];
         foreach ($list as $i => $att) {
             $label = 'attachments[' . $i . ']';
             if (!is_array($att)) {
                 throw new UserError($label . ' must be an object');
+            }
+            $sources = array_intersect(array_keys($att), ['content_text', 'content_base64', 'url', 'attachment_id', 'uid']);
+            if (count($sources) > 1) {
+                throw new UserError($label . ' has ' . implode(' and ', $sources) . ': give only one source per file');
             }
             $name = is_string($att['filename'] ?? null) && $att['filename'] !== '' ? $att['filename'] : null;
             $mime = null;
@@ -335,6 +425,25 @@ final class Outbox
                 }
             } elseif (isset($att['content_text'])) {
                 $data = (string) $att['content_text'];
+            } elseif (isset($att['url'])) {
+                $f = $this->fetch->get((string) $att['url'], Mime::MAX_ATTACHMENT_BYTES);
+                $data = $f['data'];
+                $name ??= $f['name'];
+                $mime = $f['mime'];
+                if ($name === null) {
+                    throw new UserError($label . '.filename is required: the URL does not tell the file name');
+                }
+            } elseif (isset($att['attachment_id'])) {
+                if ($this->uploads === null) {
+                    throw new UserError('Uploads are not available here');
+                }
+                $f = $this->uploads->get((string) $att['attachment_id'], $this->uploader);
+                $data = $f['data'];
+                $name ??= $f['name'];
+                $mime = $f['mime'];
+                if ($name === null) {
+                    throw new UserError($label . '.filename is required (it was not given to create_upload_url either)');
+                }
             } elseif (isset($att['uid'], $att['section'])) {
                 $src = isset($att['account']) ? $this->mail->account((string) $att['account']) : $acc;
                 $p = $this->mail->imap($src)->part((string) ($att['folder'] ?? 'INBOX'), (int) $att['uid'], (string) $att['section'], Mime::MAX_ATTACHMENT_BYTES);
@@ -342,7 +451,7 @@ final class Outbox
                 $name ??= $p['name'];
                 $mime = $p['mime'];
             } else {
-                throw new UserError($label . ' needs content_text, content_base64, or uid + section');
+                throw new UserError($label . ' needs one of content_text, content_base64, url, attachment_id, or uid + section');
             }
             if ($name === null) {
                 throw new UserError($label . '.filename is required');
