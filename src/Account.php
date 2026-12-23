@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace AnyMailMcp;
 
+use AnyMailMcp\Mail\Signature;
+
 /**
  * Account record as stored in config (all keys optional except email and servers):
  *
@@ -13,7 +15,7 @@ namespace AnyMailMcp;
  *   smtp         [host, port, encryption: ssl|starttls|none, username, password, validate_cert]
  *   folders      [sent, drafts, trash]   null = detect (SPECIAL-USE flags, then common names)
  *   permissions  [send, move, delete, folders]   all false by default; drafts and flags are always allowed
- *   signature    [text, html, images => [key => file], images_mode => link|embed]
+ *   signature    [text, html, variants, name, closing, named => [name => [variants, closing]], images => [key => file], images_mode]   see Mail\Signature
  *   safety       [approval: new|always|never, trusted: [address or @domain], max_per_hour, max_bulk]   see SendGuard
  *   owners       list of person ids (see Users) who manage the mailbox: settings, password, who may use it, signature,
  *                its whole activity and approvals. Admins of the installation are not owners by role – they see that
@@ -68,10 +70,10 @@ final class Account
             'signature' => [
                 'text' => self::str($a['signature']['text'] ?? null),
                 'html' => self::str($a['signature']['html'] ?? null),
-                'variants' => array_values(array_filter(array_map(
-                    fn ($v) => is_array($v) ? array_filter(['text' => self::str($v['text'] ?? null), 'html' => self::str($v['html'] ?? null)]) : [],
-                    (array) ($a['signature']['variants'] ?? []),
-                ))),
+                'variants' => self::variants($a['signature']['variants'] ?? []),
+                'name' => self::signatureName($a['signature']['name'] ?? null) ?? Signature::DEFAULT_NAME,
+                'closing' => is_string($a['signature']['closing'] ?? null) ? trim($a['signature']['closing']) : null,
+                'named' => self::namedSignatures((array) ($a['signature']['named'] ?? []), self::signatureName($a['signature']['name'] ?? null) ?? Signature::DEFAULT_NAME),
                 'images' => array_map('strval', (array) ($a['signature']['images'] ?? [])),
                 'images_mode' => ($a['signature']['images_mode'] ?? 'link') === 'embed' ? 'embed' : 'link',
             ],
@@ -129,6 +131,35 @@ final class Account
             '%s is not possible: your access to %s is "%s". An owner of the mailbox can give you more.',
             $what, $a['email'], ['read' => 'read only', 'drafts' => 'read and drafts'][$a['level'] ?? 'read'] ?? (string) $a['level'],
         ));
+    }
+
+    /** A valid signature name (lower case letters, digits, - and _), or null. */
+    public static function signatureName(mixed $v): ?string
+    {
+        $v = is_string($v) ? strtolower(trim($v)) : '';
+        return preg_match(Signature::NAME_PATTERN, $v) ? $v : null;
+    }
+
+    private static function variants(mixed $list): array
+    {
+        return array_values(array_filter(array_map(
+            fn ($v) => is_array($v) ? array_filter(['text' => self::str($v['text'] ?? null), 'html' => self::str($v['html'] ?? null)]) : [],
+            (array) $list,
+        )));
+    }
+
+    private static function namedSignatures(array $named, string $defaultName): array
+    {
+        $out = [];
+        foreach ($named as $name => $set) {
+            $name = self::signatureName($name);
+            if ($name === null || $name === $defaultName || isset($out[$name]) || !is_array($set)) {
+                continue;
+            }
+            $out[$name] = ['variants' => self::variants($set['variants'] ?? []),
+                'closing' => is_string($set['closing'] ?? null) ? trim($set['closing']) : null];
+        }
+        return $out;
     }
 
     private static function str(mixed $v): ?string

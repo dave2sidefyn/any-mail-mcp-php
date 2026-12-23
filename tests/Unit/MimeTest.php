@@ -79,7 +79,7 @@ final class MimeTest extends TestCase
         $acc = ['signature' => ['text' => 'Anna', 'html' => '<img src="cid:logo" width="150"> Anna', 'variants' => [],
             'images' => ['logo' => 'logo.png'], 'images_mode' => 'link']];
         $c = $sig->apply($acc, ['body' => 'Hallo', 'html' => null]);
-        $this->assertStringContainsString("Hallo\n\n-- \nAnna", $c['body']);
+        $this->assertStringContainsString("Hallo\n\nKind regards\n\n-- \nAnna", $c['body']);
         $this->assertStringContainsString('https://mail.example.com/signature-assets/logo.png?v=', $c['html']);
         $this->assertArrayNotHasKey('inline', $c);
 

@@ -50,6 +50,7 @@ with the same connector URL. Claude then shows them only their mailboxes.</p>
   <li>A <b>password reset link</b> comes from an admin. For safety, using one pauses that person's mailboxes until an owner gives access again in the mailbox settings.</li>
   <li><b>Users</b> see their mailboxes, their activity and their connections; they never see mailbox passwords.</li>
   <li>Everyone can set a <b>personal signature</b> per mailbox (e.g. their own name under support@); otherwise the mailbox signature is used.</li>
+  <li>A mailbox can have <b>several signatures with a name</b> (e.g. <code>geschaeftlich</code> and <code>duell</code>). Ask the AI for one by name; without a name it uses the default. A closing like “Freundliche Grüsse” is added before the signature unless the text already ends with one.</li>
   <li>Removing a person signs them out of all apps at once. <b>Activity</b> shows who did what, <b>Statistics</b> how much each person, app and mailbox is used.</li>
 </ul>
 

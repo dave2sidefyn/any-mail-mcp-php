@@ -17,8 +17,9 @@ final class ActivityLog
         'save_draft' => 'Saved draft', 'send_draft' => 'Sent draft', 'send_message' => 'Sent', 'reply_message' => 'Replied',
         'forward_message' => 'Forwarded', 'respond_invite' => 'Answered invitation', 'update_invite' => 'Changed invitation', 'create_folder' => 'Created folder',
         'rename_folder' => 'Renamed folder', 'delete_folder' => 'Deleted folder', 'update' => 'Updated any-mail-mcp',
+        'update_draft' => 'Changed draft', 'list_signatures' => 'Listed signatures', 'create_upload_url' => 'Prepared upload',
     ];
-    public const READ_TOOLS = ['list_accounts', 'list_folders', 'list_messages', 'read_message', 'get_thread', 'get_attachment'];
+    public const READ_TOOLS = ['list_accounts', 'list_folders', 'list_messages', 'read_message', 'get_thread', 'get_attachment', 'list_signatures'];
 
     private readonly FileStore $store;
 
@@ -94,9 +95,12 @@ final class ActivityLog
             'delete_messages' => [$folder, $uids, !empty($a['permanent']) ? 'permanently' : 'to trash'],
             'save_draft', 'send_message' => ['to: ' . ($a['to'] ?? '–'), $subject !== null ? '"' . $subject . '"' : '', isset($a['event']) ? 'invitation' : ''],
             'send_draft' => ['draft #' . ($a['uid'] ?? '')],
+            'update_draft' => ['draft #' . ($a['uid'] ?? ''), $subject !== null ? '"' . $subject . '"' : '', isset($a['to']) ? 'to: ' . $a['to'] : '',
+                is_string($a['signature'] ?? null) ? 'signature: ' . $a['signature'] : ''],
+            'create_upload_url' => [is_string($a['filename'] ?? null) ? $a['filename'] : ''],
             'reply_message', 'forward_message', 'respond_invite' => [$folder, $uids,
                 isset($a['response']) ? (string) $a['response'] : '', isset($a['to']) ? 'to: ' . $a['to'] : '',
-                ($a['send'] ?? false) === true ? 'sent' : 'as draft'],
+                ($a['send'] ?? false) === true ? 'sent' : 'as draft', isset($a['replace_draft_uid']) ? 'replaces draft #' . $a['replace_draft_uid'] : ''],
             'update_invite' => [$uids, !empty($a['cancel']) ? 'cancel' : 'change', $subject !== null ? '"' . $subject . '"' : '', ($a['send'] ?? false) === true ? 'sent' : 'as draft'],
             'create_folder', 'delete_folder' => [(string) ($a['folder'] ?? '')],
             'rename_folder' => [($a['folder'] ?? '') . ' → ' . ($a['new_name'] ?? '')],

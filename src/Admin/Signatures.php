@@ -7,8 +7,10 @@ use AnyMailMcp\Account;
 use AnyMailMcp\Mail\Signature;
 
 /**
- * Signature editor for one mailbox. Owners of the mailbox edit the mailbox signature (text, optional HTML, optional logo);
- * everyone who uses the mailbox can set a personal signature that replaces it in their own e-mails.
+ * Signature editor for one mailbox. Owners of the mailbox edit the mailbox signatures (text, optional HTML, optional logo):
+ * a default one and more with a name (e.g. "geschaeftlich", "duell") that the AI picks with signature: "<name>".
+ * Each signature has variants (rotation) and a closing put before it. Everyone who uses the mailbox can set a personal
+ * signature that replaces the default one in their own e-mails.
  *
  * The logo is stored in <data>/signature-assets/ and referenced in the HTML as "cid:logo". Replaced logos are kept:
  * e-mails already sent (and signatures copied into mail apps) still link to them.
@@ -52,6 +54,10 @@ final class Signatures
                     'variant_save' => $this->saveVariant($acc),
                     'variant_delete' => $this->deleteVariant($acc),
                     'variant_undo' => $this->undoDelete($acc),
+                    'set_create' => $this->createSet($acc),
+                    'set_save' => $this->saveSet($acc),
+                    'set_default' => $this->makeDefault($acc),
+                    'set_delete' => $this->deleteSet($acc),
                     default => $this->saveSettings($acc), // logo and image mode (also the old single form)
                 };
             }
@@ -59,38 +65,58 @@ final class Signatures
         if ($owner && isset($_GET['edit'])) {
             $this->editor($acc, $error);
         }
-        $sig = $this->ui->cfg->accounts()[$email]['signature'];
+        $acc = $this->ui->cfg->accounts()[$email];
+        $sig = $acc['signature'];
         $logo = $this->logoUrl($sig);
         $personal = $this->ui->user()['signatures'][$email] ?? null;
         $undo = $this->ui->session->get('sig_undo');
         $this->ui->page('Signature – ' . $email, 'signature', [
             'acc' => $acc, 'sig' => $sig, 'error' => $error, 'isAdmin' => $owner, 'uses' => $uses,
             'logoUrl' => $logo,
-            'variants' => array_map(fn ($v) => ['preview' => $this->preview($v, $sig)] + $v, self::variants($sig)),
+            'sets' => array_map(fn ($set) => [
+                'name' => $set['name'], 'closing' => $set['closing'], 'closingShown' => Signature::closing($set, $acc['language']),
+                'variants' => array_map(fn ($v) => ['preview' => $this->preview($v, $sig)] + $v, $set['variants']),
+            ], Signature::sets($sig)),
             'undo' => is_array($undo) && ($undo['email'] ?? null) === $email,
             'personal' => $personal,
             'personalPreview' => $personal !== null ? $this->preview(['text' => $personal['text'], 'html' => $personal['html']], $sig) : null,
         ], $error ? 400 : 200);
     }
 
-    /** All variants of a mailbox signature, also when it is stored as a single text/html signature. @return list<array{text: ?string, html: ?string}> */
-    public static function variants(array $sig): array
+    /** All variants of one signature (default: the default signature). @return list<array{text: ?string, html: ?string}> */
+    public static function variants(array $sig, ?string $set = null): array
     {
-        if ($sig['variants'] !== []) {
-            return array_map(fn ($v) => ['text' => $v['text'] ?? null, 'html' => $v['html'] ?? null], $sig['variants']);
+        foreach (Signature::sets($sig) as $i => $s) {
+            if ($set === null ? $i === 0 : $s['name'] === $set) {
+                return $s['variants'];
+            }
         }
-        return $sig['text'] !== null || $sig['html'] !== null ? [['text' => $sig['text'], 'html' => $sig['html']]] : [];
+        return [];
     }
 
-    /** Editor page for one variant (?edit=<index> or ?edit=new, optionally &copy=<index>). */
+    /** The signature a request is about (?set= or the posted set), or the default one. */
+    private function setName(array $acc): string
+    {
+        $want = (string) ($_POST['set'] ?? $_GET['set'] ?? '');
+        $names = array_column(Signature::sets($acc['signature']), 'name');
+        return in_array($want, $names, true) ? $want : $names[0];
+    }
+
+    private function back(array $acc, ?string $set = null): never
+    {
+        $this->ui->redirect('/admin/signature?email=' . rawurlencode($acc['email']) . ($set !== null ? '#sig-' . rawurlencode($set) : ''));
+    }
+
+    /** Editor page for one variant (?edit=<index> or ?edit=new, optionally &copy=<index>, &set=<name>). */
     private function editor(array $acc, ?string $error): never
     {
         $sig = $acc['signature'];
-        $list = self::variants($sig);
+        $set = $this->setName($acc);
+        $list = self::variants($sig, $set);
         $edit = (string) $_GET['edit'];
         $index = $edit === 'new' ? null : (ctype_digit($edit) && isset($list[(int) $edit]) ? (int) $edit : -1);
         if ($index === -1) {
-            $this->ui->redirect('/admin/signature?email=' . rawurlencode($acc['email']));
+            $this->back($acc);
         }
         $copy = isset($_GET['copy']) && ctype_digit((string) $_GET['copy']) ? ($list[(int) $_GET['copy']] ?? null) : null;
         $variant = $index !== null ? $list[$index] : ($copy ?? ['text' => null, 'html' => $this->starter($acc)]);
@@ -98,9 +124,10 @@ final class Signatures
             $variant = ['html' => $this->ui->post('html'), 'text' => $this->ui->post('text')];
         }
         $title = $index !== null ? (count($list) > 1 ? 'Edit variant ' . ($index + 1) : 'Edit signature') : ($copy !== null ? 'New variant (copy)' : 'New variant');
-        $this->ui->page($title . ' – ' . $acc['email'], 'signature-edit', [
+        $sets = Signature::sets($sig);
+        $this->ui->page($title . (count($sets) > 1 ? ' („' . $set . '“)' : '') . ' – ' . $acc['email'], 'signature-edit', [
             'acc' => $acc, 'error' => $error, 'index' => $index, 'variant' => $variant,
-            'logoUrl' => $this->logoUrl($sig), 'count' => count($list),
+            'logoUrl' => $this->logoUrl($sig), 'count' => count($list), 'set' => $set,
         ], $error ? 400 : 200);
     }
 
@@ -121,7 +148,8 @@ final class Signatures
     /** @return ?string error message, null on success (then redirects) */
     private function saveVariant(array $acc): ?string
     {
-        $list = self::variants($acc['signature']);
+        $set = $this->setName($acc);
+        $list = self::variants($acc['signature'], $set);
         $i = $this->ui->post('index');
         $index = ctype_digit($i) && isset($list[(int) $i]) ? (int) $i : null;
         $images = $acc['signature']['images'];
@@ -144,26 +172,27 @@ final class Signatures
         if (count($list) > self::MAX_VARIANTS) {
             return 'At most ' . self::MAX_VARIANTS . ' variants.';
         }
-        $this->store($acc['email'], $list);
+        $this->store($acc['email'], $set, $list);
         $this->ui->session->set('sig_undo', null);
         $this->ui->session->flash('ok', count($list) > 1
             ? 'Saved. ' . count($list) . ' variants – one is picked at random for each e-mail.'
             : 'Signature saved. It is added to new e-mails, replies and forwards from ' . $acc['email'] . '.');
-        $this->ui->redirect('/admin/signature?email=' . rawurlencode($acc['email']));
+        $this->back($acc, $set);
     }
 
     private function deleteVariant(array $acc): ?string
     {
-        $list = self::variants($acc['signature']);
+        $set = $this->setName($acc);
+        $list = self::variants($acc['signature'], $set);
         $i = $this->ui->post('index');
         if (!ctype_digit($i) || !isset($list[(int) $i])) {
             return 'This variant does not exist any more.';
         }
-        $this->ui->session->set('sig_undo', ['email' => $acc['email'], 'index' => (int) $i, 'variant' => $list[(int) $i]]);
+        $this->ui->session->set('sig_undo', ['email' => $acc['email'], 'set' => $set, 'index' => (int) $i, 'variant' => $list[(int) $i]]);
         array_splice($list, (int) $i, 1);
-        $this->store($acc['email'], $list);
-        $this->ui->session->flash('ok', $list === [] ? 'Signature deleted – e-mails from this mailbox have no signature now.' : 'Variant deleted.');
-        $this->ui->redirect('/admin/signature?email=' . rawurlencode($acc['email']));
+        $this->store($acc['email'], $set, $list);
+        $this->ui->session->flash('ok', $list === [] ? 'Signature emptied – e-mails that use it have no signature now.' : 'Variant deleted.');
+        $this->back($acc, $set);
     }
 
     private function undoDelete(array $acc): ?string
@@ -172,28 +201,113 @@ final class Signatures
         if (!is_array($undo) || ($undo['email'] ?? null) !== $acc['email']) {
             return 'Nothing to undo.';
         }
-        $list = self::variants($acc['signature']);
+        $names = array_column(Signature::sets($acc['signature']), 'name');
+        $set = in_array($undo['set'] ?? null, $names, true) ? (string) $undo['set'] : $names[0];
+        $list = self::variants($acc['signature'], $set);
         array_splice($list, min((int) $undo['index'], count($list)), 0, [$undo['variant']]);
-        $this->store($acc['email'], $list);
+        $this->store($acc['email'], $set, $list);
         $this->ui->session->set('sig_undo', null);
         $this->ui->session->flash('ok', 'Restored.');
-        $this->ui->redirect('/admin/signature?email=' . rawurlencode($acc['email']));
+        $this->back($acc, $set);
     }
 
-    /** Writes the variants back: one variant as plain text/html, several as a rotation. */
-    private function store(string $email, array $list): void
+    /** A new, empty signature with a name; then straight to its editor. */
+    private function createSet(array $acc): ?string
+    {
+        $name = Account::signatureName($this->ui->post('name'));
+        if ($name === null) {
+            return 'Names use lower-case letters, digits, - and _ (e.g. geschaeftlich), at most 40 characters.';
+        }
+        $sets = Signature::sets($acc['signature']);
+        if (in_array($name, array_column($sets, 'name'), true)) {
+            return 'A signature "' . $name . '" exists already.';
+        }
+        if (count($sets) >= 20) {
+            return 'At most 20 signatures per mailbox.';
+        }
+        $sets[] = ['name' => $name, 'closing' => null, 'variants' => []];
+        $this->writeSets($acc['email'], $sets);
+        $this->ui->redirect('/admin/signature?email=' . rawurlencode($acc['email']) . '&set=' . rawurlencode($name) . '&edit=new');
+    }
+
+    /** Name and closing of one signature. */
+    private function saveSet(array $acc): ?string
+    {
+        $set = $this->setName($acc);
+        $name = Account::signatureName($this->ui->post('name'));
+        if ($name === null) {
+            return 'Names use lower-case letters, digits, - and _ (e.g. geschaeftlich), at most 40 characters.';
+        }
+        $sets = Signature::sets($acc['signature']);
+        if ($name !== $set && in_array($name, array_column($sets, 'name'), true)) {
+            return 'A signature "' . $name . '" exists already.';
+        }
+        $mode = $this->ui->post('closing_mode');
+        $closing = match ($mode) {
+            'none' => '',
+            'custom' => mb_substr(trim(str_replace("\r\n", "\n", $this->ui->post('closing'))), 0, 200),
+            default => null,
+        };
+        if ($mode === 'custom' && $closing === '') {
+            return 'Write the closing, or choose "no closing".';
+        }
+        foreach ($sets as &$s) {
+            if ($s['name'] === $set) {
+                $s['name'] = $name;
+                $s['closing'] = $closing;
+            }
+        }
+        unset($s);
+        $this->writeSets($acc['email'], $sets);
+        $this->ui->session->flash('ok', 'Saved.' . ($name !== $set ? ' The AI now uses the name "' . $name . '".' : ''));
+        $this->back($acc, $name);
+    }
+
+    private function makeDefault(array $acc): ?string
+    {
+        $set = $this->setName($acc);
+        $sets = Signature::sets($acc['signature']);
+        usort($sets, fn ($a, $b) => ($b['name'] === $set) <=> ($a['name'] === $set));
+        $this->writeSets($acc['email'], $sets);
+        $this->ui->session->flash('ok', '"' . $set . '" is the default signature now. Personal signatures still replace it.');
+        $this->back($acc, $set);
+    }
+
+    private function deleteSet(array $acc): ?string
+    {
+        $set = $this->setName($acc);
+        $sets = Signature::sets($acc['signature']);
+        if ($sets[0]['name'] === $set) {
+            return 'The default signature cannot be deleted: make another one the default first, or delete its variants.';
+        }
+        $this->writeSets($acc['email'], array_values(array_filter($sets, fn ($s) => $s['name'] !== $set)));
+        $this->ui->session->set('sig_undo', null);
+        $this->ui->session->flash('ok', 'Signature "' . $set . '" deleted.');
+        $this->back($acc);
+    }
+
+    /** Writes the variants of one signature back: one variant as plain text/html, several as a rotation. */
+    private function store(string $email, string $set, array $list): void
+    {
+        $all = $this->ui->cfg->get('accounts', []);
+        $raw = is_array($all[$email] ?? null) ? $all[$email] : [];
+        $sets = Signature::sets(Account::normalize($raw + ['email' => $email])['signature']);
+        foreach ($sets as &$s) {
+            if ($s['name'] === $set) {
+                $s['variants'] = array_values($list);
+            }
+        }
+        unset($s);
+        $this->writeSets($email, $sets);
+    }
+
+    /** @param list<array{name: string, closing: ?string, variants: list}> $sets the default first */
+    private function writeSets(string $email, array $sets): void
     {
         $all = $this->ui->cfg->get('accounts', []);
         $raw = is_array($all[$email] ?? null) ? $all[$email] : [];
         $old = Account::normalize($raw + ['email' => $email])['signature'];
-        $list = array_values($list);
-        $raw['signature'] = [
-            'text' => count($list) === 1 ? $list[0]['text'] : null,
-            'html' => count($list) === 1 ? $list[0]['html'] : null,
-            'variants' => count($list) > 1 ? $list : [],
-            'images' => $old['images'],
-            'images_mode' => $old['images_mode'],
-        ];
+        $raw['signature'] = Signature::fromSets($old, $sets);
         $all[$email] = $raw;
         $this->ui->cfg->set('accounts', $all);
         $this->ui->cfg->save();
@@ -252,31 +366,29 @@ final class Signatures
             $added = !isset($images['logo']);
             $images['logo'] = $stored;
         }
-        $list = self::variants($old);
+        $sets = Signature::sets($old);
         if ($this->ui->post('remove_logo') !== '') {
             unset($images['logo']);
-            $list = array_map(fn ($v) => ['text' => $v['text'], 'html' => $v['html'] === null ? null
-                : (preg_replace('~<img\b[^>]*cid:logo[^>]*>~i', '', $v['html']) ?? $v['html'])], $list);
+            foreach ($sets as &$s) {
+                $s['variants'] = array_map(fn ($v) => ['text' => $v['text'], 'html' => $v['html'] === null ? null
+                    : (preg_replace('~<img\b[^>]*cid:logo[^>]*>~i', '', $v['html']) ?? $v['html'])], $s['variants']);
+            }
+            unset($s);
         }
+        $list = $sets[0]['variants'];
         $text = trim(str_replace("\r\n", "\n", $this->ui->post('text')));
         $created = $list === [] && $text !== '';
         if ($created) { // old single form, or first save with text
             $html = trim($this->ui->post('html'));
-            $list = [['text' => $text, 'html' => $html !== '' ? $html : (isset($images['logo']) ? self::buildHtml($text, true) : null)]];
+            $sets[0]['variants'] = [['text' => $text, 'html' => $html !== '' ? $html : (isset($images['logo']) ? self::buildHtml($text, true) : null)]];
         }
-        $raw['signature'] = [
-            'text' => count($list) === 1 ? $list[0]['text'] : null,
-            'html' => count($list) === 1 ? $list[0]['html'] : null,
-            'variants' => count($list) > 1 ? $list : [],
-            'images' => $images,
-            'images_mode' => $this->ui->post('images_mode') === 'embed' ? 'embed' : 'link',
-        ];
+        $raw['signature'] = Signature::fromSets(['images' => $images, 'images_mode' => $this->ui->post('images_mode') === 'embed' ? 'embed' : 'link'], $sets);
         $all[$acc['email']] = $raw;
         $this->ui->cfg->set('accounts', $all);
         $this->ui->cfg->save();
         $this->ui->session->flash('ok', match (true) {
             $created => 'Signature saved.',
-            $added && $list !== [] => 'Logo saved. Add it to a signature with the "Logo" button in the editor.',
+            $added && array_merge(...array_column($sets, 'variants')) !== [] => 'Logo saved. Add it to a signature with the "Logo" button in the editor.',
             default => 'Saved.',
         });
         $this->ui->redirect('/admin/signature?email=' . rawurlencode($acc['email']));

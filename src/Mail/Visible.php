@@ -30,6 +30,9 @@ final class Visible
     public static function body(string $text, string $html): array
     {
         $warnings = [];
+        if ($html !== '' && $text !== '' && Charset::looksBroken(Mime::htmlToText($html)) && !Charset::looksBroken($text)) {
+            $html = ''; // the HTML version came with a wrong charset, the text version is readable: use that one
+        }
         if ($html !== '') {
             [$visible, $hiddenChars] = self::fromHtml($html);
             if ($hiddenChars >= 20) {
@@ -67,7 +70,7 @@ final class Visible
         }
         $doc = new DOMDocument();
         $prev = libxml_use_internal_errors(true);
-        $ok = $doc->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR | LIBXML_COMPACT);
+        $ok = $doc->loadHTML('<?xml encoding="UTF-8">' . Charset::htmlMetaUtf8($html), LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR | LIBXML_COMPACT);
         libxml_clear_errors();
         libxml_use_internal_errors($prev);
         if (!$ok) {

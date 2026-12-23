@@ -54,6 +54,9 @@ final class App
             Http::json($oauth->protectedResourceMetadata($base));
         }
 
+        if (preg_match('~^/upload/(up_[0-9a-f]{24})$~', $route, $m)) {
+            self::upload($cfg, $m[1]);
+        }
         if ($route === '/setup' || $route === '/help' || $route === '/invite' || $route === '/admin' || str_starts_with($route, '/admin/')) {
             Admin\Admin::handle($cfg, $oauth, $base, $route, $requestLock);
         }
@@ -98,7 +101,7 @@ final class App
         if ($who === null) {
             Http::json(['error' => 'invalid_token', 'error_description' => 'Authorization required'], 401, [$oauth->challengeHeader($base)]);
         }
-        $raw = file_get_contents('php://input', false, null, 0, 40_000_000);
+        $raw = file_get_contents('php://input', false, null, 0, 50_000_000);
         try {
             $payload = json_decode((string) $raw, true, 64, JSON_THROW_ON_ERROR);
         } catch (Throwable) {
@@ -114,6 +117,36 @@ final class App
             exit;
         }
         Http::json($response);
+    }
+
+    /** Receives a file for create_upload_url: the raw file as body of a PUT (or POST) request; the secret t in the URL authorizes it. */
+    private static function upload(Config $cfg, string $id): never
+    {
+        self::cors();
+        if (!in_array(Http::method(), ['PUT', 'POST'], true)) {
+            header('Allow: PUT, POST');
+            Http::json(['error' => 'method_not_allowed', 'error_description' => 'Send the file with PUT'], 405);
+        }
+        if (!(new RateLimit($cfg->dataDir))->hit('upload:' . Http::clientIp($cfg), 60, 3600)) {
+            Http::json(['error' => 'rate_limited'], 429);
+        }
+        $length = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+        if ($length > Mail\Uploads::MAX_BYTES) {
+            Http::json(['error' => 'too_large', 'error_description' => sprintf('Max %d MB', Mail\Uploads::MAX_BYTES / 1e6)], 413);
+        }
+        @set_time_limit(300);
+        Mail\AttachmentReader::raiseMemory(3 * Mail\Uploads::MAX_BYTES);
+        $in = fopen('php://input', 'rb');
+        try {
+            $r = (new Mail\Uploads($cfg->dataDir, new Crypto($cfg->dataDir)))->receive($id, (string) ($_GET['t'] ?? ''), $in,
+                isset($_SERVER['CONTENT_TYPE']) ? (string) $_SERVER['CONTENT_TYPE'] : null);
+        } catch (UserError $e) {
+            Http::json(['error' => 'upload_failed', 'error_description' => $e->getMessage()], 400);
+        } catch (Throwable $e) {
+            error_log('any-mail-mcp: upload: ' . $e->getMessage());
+            Http::json(['error' => 'upload_failed', 'error_description' => 'The file could not be stored'], 500);
+        }
+        Http::json(['ok' => true] + $r + ['next' => 'Attach it with {"attachment_id": "' . $id . '"} in attachments.']);
     }
 
     /** Signature logos are public by design (mail clients load them without credentials). */
@@ -139,7 +172,7 @@ final class App
     private static function cors(): void
     {
         header('Access-Control-Allow-Origin: *');
-        header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+        header('Access-Control-Allow-Methods: GET, POST, PUT, OPTIONS');
         header('Access-Control-Allow-Headers: Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id');
         header('Access-Control-Expose-Headers: WWW-Authenticate, Mcp-Session-Id');
     }
