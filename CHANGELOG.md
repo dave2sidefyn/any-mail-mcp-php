@@ -4,6 +4,22 @@ What changed for people who use or run any-mail-mcp. Format: [Keep a Changelog](
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-23
+
+### Added
+- Large attachments: up to 25 MB (was 15 MB). Files can come from a public https URL, which the server downloads itself (`url`), or be sent with one PUT request to an upload URL from the new tool `create_upload_url` (`attachment_id`). Inline base64 and re-attaching with `uid` and `section` work as before.
+- Several signatures per mailbox, each with a name (e.g. `geschaeftlich`, `duell`): the owner sets them up in the admin area, the AI picks one with `signature: "<name>"` (or `false` for none) and lists them with the new tool `list_signatures`.
+- A closing such as "Freundliche Grüsse" is put before the signature unless the text already ends with one; each signature can have its own closing or none. The signature always sits directly below the own text, above the quoted e-mail.
+- `update_draft` changes only what is given in a draft – text, subject, recipients, attachments or signature – and keeps the rest, including the quoted original and the attachments. The old draft is deleted.
+- `reply_message` and `forward_message` take `replace_draft_uid`, so a reply written again replaces its earlier draft.
+
+### Fixed
+- Umlauts in e-mails whose parts use different character sets (Outlook: text in UTF-8, HTML in ISO-8859-1) came out garbled ("GrÃ¼sse") in the text and in quotes. Each part is now decoded by its own charset; a missing or wrong charset is read as UTF-8 first, then as Windows-1252. Text that clearly went through a wrong charset once too often is repaired, and when the HTML version is broken but the text version is fine, the text version is used.
+- Unknown character sets in e-mails no longer stop `read_message` with an internal error.
+
+### Changed
+- Signatures in HTML e-mails are marked (`amm-signature`), so later changes to a draft find them again.
+
 ## [1.5.0] - 2026-12-20
 
 ### Added
@@ -96,7 +112,8 @@ First public release.
 - Signature editor with logo and rotating variants.
 - Protection against hidden instructions in e-mails: approvals for new recipients, limits, and only visible text reaches the AI.
 
-[Unreleased]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/dave2sidefyn/any-mail-mcp-php/compare/v1.3.0...v1.4.0
